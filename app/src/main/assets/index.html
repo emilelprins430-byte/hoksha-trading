@@ -16,7 +16,7 @@
     <div class="logo">H</div>
     <div class="brand">
       <h1>HOKSHA PRO v2</h1>
-      <small data-i18n="version_sub">الإصدار 2.3.0 · التداول الآلي والمزدوج</small>
+      <small data-i18n="version_sub">الإصدار 2.5.0 · التداول الآلي والمزدوج</small>
     </div>
     <div class="mode-buttons" role="group">
       <button id="modeDemoBtn" class="mode-btn demo active" type="button">DEMO</button>
@@ -198,7 +198,7 @@
             </select>
           </label>
           <label class="field">رابط سيرفر Vercel
-            <input id="backendUrlInput" type="url" value="https://vercel.app" />
+            <input id="backendUrlInput" type="url" value="" />
           </label>
         </div>
         <div class="btn-row">
@@ -226,7 +226,7 @@
 
   <script>
     (function () {
-      var SERVER_URL = 'https://vercel.app';
+      var DEFAULT_URL = 'https://' + 'hoksha-server0-e235' + '.vercel.app';
+      var SERVER_URL = DEFAULT_URL;
       try {
-        var saved = localStorage.getItem('hoksha_url');
-        if (saved && saved.indexOf('https://') === 0) SERVER_URL = saved;
+        var saved = localStorage.getItem('hoksha_url_v2');
