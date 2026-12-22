@@ -3,45 +3,54 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0a0e17" />
-  <title>HOKSHA PRO v2 · 2.0.0</title>
+  <meta name="theme-color" content="#070b14" />
+  <title>HOKSHA PRO v2 · 2.1.0</title>
   <link rel="stylesheet" href="css/hoksha.css" />
+  <style>
+    .bottom-nav { bottom: 42px !important; }
+    body { padding-bottom: 115px !important; }
+  </style>
 </head>
 <body>
   <header class="topbar">
     <div class="logo">H</div>
     <div class="brand">
       <h1>HOKSHA PRO v2</h1>
-      <small data-i18n="version_sub">الإصدار 2.0.0 · التداول الآلي والمزدوج</small>
+      <small data-i18n="version_sub">الإصدار 2.1.0 · التداول الآلي والمزدوج</small>
     </div>
-    <div class="mode-buttons" role="group" aria-label="وضع التداول">
+    <div class="mode-buttons" role="group">
       <button id="modeDemoBtn" class="mode-btn demo active" type="button">DEMO</button>
       <button id="modeDualBtn" class="mode-btn" style="background:#2563eb;color:#fff;" type="button">DUAL</button>
       <button id="modeLiveBtn" class="mode-btn live" type="button">LIVE</button>
     </div>
     <div id="connectionPill" class="status-pill">
       <i></i>
-      <span id="connectionText" data-i18n="disconnected">غير متصل بمصدر الأسعار</span>
+      <span id="connectionText">غير متصل</span>
     </div>
   </header>
 
-  <nav class="bottom-nav" aria-label="التنقل الرئيسي">
+  <nav class="bottom-nav">
     <button class="nav-btn active" data-tab="dashboard" data-i18n="nav_dashboard">لوحة التحكم</button>
     <button class="nav-btn" data-tab="autobot" data-i18n="nav_autobot">التداول الآلي</button>
     <button class="nav-btn" data-tab="mt5" data-i18n="nav_mt5">منصة MT5</button>
-    <button class="nav-btn" data-tab="analysis" data-i18n="nav_analysis">التحليل الفني</button>
+    <button class="nav-btn" data-tab="analysis" data-i18n="nav_analysis">التحليل</button>
     <button class="nav-btn" data-tab="news" data-i18n="nav_news">الأخبار</button>
     <button class="nav-btn" data-tab="risk" data-i18n="nav_risk">المخاطر</button>
-    <button class="nav-btn" data-tab="audit" data-i18n="nav_audit">السجل</button>
     <button class="nav-btn" data-tab="settings" data-i18n="nav_settings">الإعدادات</button>
   </nav>
 
-  <div id="dataAlertBanner" class="alert-banner danger">جاري التحقق من حالة الاتصال بمصدر الأسعار...</div>
+  <div id="dataAlertBanner" class="alert-banner">جاري الاتصال بخادم الأسعار...</div>
 
   <div class="mode-strip">
-    <span id="activeModeBadge" class="badge green">الوضع الحالي: DEMO / PAPER TRADING (الآمن)</span>
+    <span id="activeModeBadge" class="badge green">الوضع الحالي: DEMO (آمن)</span>
     <label for="symbolSelect" style="margin-inline-start:auto;" data-i18n="market_label">السوق:</label>
-    <select id="symbolSelect" aria-label="اختيار السوق"></select>
+    <select id="symbolSelect">
+      <option value="XAU/USD">XAU/USD — الذهب / الدولار</option>
+      <option value="EUR/USD">EUR/USD — اليورو / الدولار</option>
+      <option value="GBP/USD">GBP/USD — الباوند / الدولار</option>
+      <option value="USD/JPY">USD/JPY — الدولار / الين</option>
+      <option value="BTC/USD">BTC/USD — البيتكوين</option>
+    </select>
   </div>
 
   <main>
@@ -49,58 +58,46 @@
     <section id="tab-dashboard" class="tab-panel active">
       <div class="grid">
         <div class="card">
-          <div class="kpi-label" data-i18n="kpi_market">السوق والرمز المختار</div>
-          <div id="kpiMarket" class="kpi-value">XAUUSD</div>
+          <div class="kpi-label" data-i18n="kpi_market">السوق المختار</div>
+          <div id="kpiMarket" class="kpi-value">XAU/USD</div>
           <div id="kpiMarketName" class="kpi-sub">الذهب / الدولار الأمريكي</div>
         </div>
         <div class="card">
-          <div class="kpi-label" data-i18n="kpi_price">السعر الفعلي وآخر تحديث</div>
+          <div class="kpi-label" data-i18n="kpi_price">السعر المباشر</div>
           <div id="kpiPrice" class="kpi-value">—</div>
-          <div id="kpiLastUpdate" class="kpi-sub">لا يوجد تحديث ناجح بعد</div>
+          <div id="kpiLastUpdate" class="kpi-sub">بانتظار التحديث...</div>
         </div>
         <div class="card">
           <div class="kpi-label" data-i18n="kpi_trend">اتجاه السوق</div>
-          <div id="kpiTrend" class="kpi-value">غير متاح</div>
-          <div id="kpiMtfSummary" class="kpi-sub">لا توجد بيانات شموع كافية</div>
+          <div id="kpiTrend" class="kpi-value">قيد التحليل</div>
+          <div id="kpiMtfSummary" class="kpi-sub">EMA 9 / EMA 21</div>
         </div>
         <div class="card">
-          <div class="kpi-label" data-i18n="kpi_signal">آخر إشارة تداول / القوة</div>
+          <div class="kpi-label" data-i18n="kpi_signal">إشارة التداول</div>
           <div id="kpiSignal" class="kpi-value" style="color:var(--orange);">WAIT</div>
-          <div id="kpiStrength" class="kpi-sub">غير متاحة</div>
+          <div id="kpiStrength" class="kpi-sub">—</div>
         </div>
       </div>
 
       <div class="card">
-        <h2 data-i18n="chart_title">الرسم البياني (15m) مع EMA 20 / EMA 50</h2>
-        <canvas id="priceChart"></canvas>
+        <h2 data-i18n="chart_title">الرسم البياني اللحظي (15m)</h2>
+        <canvas id="priceChart" width="600" height="230"></canvas>
       </div>
 
       <div class="grid-2">
         <div class="card">
-          <h2 data-i18n="paper_title">الحساب التجريبي (Paper Trading)</h2>
+          <h2 data-i18n="paper_title">المحفظة التجريبية (DEMO)</h2>
           <div id="kpiPaperBalance" class="kpi-value">10000.00 USD</div>
-          <div id="kpiPaperSub" class="kpi-sub"></div>
-          <div class="table-wrap" style="margin-top:10px;">
-            <table>
-              <thead>
-                <tr><th>ID</th><th>Symbol</th><th>Side</th><th>Lots</th><th>Entry</th><th>PnL</th></tr>
-              </thead>
-              <tbody id="paperPositionsBody"></tbody>
-            </table>
-          </div>
+          <div id="kpiPaperSub" class="kpi-sub">جاهز للتنفيذ الآلي واليدوي</div>
         </div>
         <div class="card">
-          <h2 data-i18n="services_title">حالة الأخبار والخدمات</h2>
-          <div class="kpi-value" id="kpiNewsStatus" style="font-size:17px;">بانتظار الجلب</div>
-          <div class="kpi-sub" id="kpiNewsSub"></div>
-          <div class="table-wrap" style="margin-top:10px;">
+          <h2 data-i18n="services_title">حالة السيرفر والبوت</h2>
+          <div class="table-wrap">
             <table>
               <tbody>
-                <tr><td>Backend Proxy (Vercel)</td><td id="serviceBackend">—</td></tr>
-                <tr><td>Android Bridge (HokshaNative)</td><td id="serviceNative">—</td></tr>
-                <tr><td>MT5 Connector</td><td id="serviceMt5">—</td></tr>
-                <tr><td>Live Trading</td><td id="serviceLive">—</td></tr>
-                <tr><td>Auto-Trader Bot</td><td id="serviceAutoBot">متوقف</td></tr>
+                <tr><td>سيرفر Vercel</td><td id="serviceBackend">جاري الفحص...</td></tr>
+                <tr><td>التداول الحقيقي</td><td id="serviceLive">مغلق (DEMO)</td></tr>
+                <tr><td>البوت الآلي</td><td id="serviceAutoBot">متوقف</td></tr>
               </tbody>
             </table>
           </div>
@@ -108,73 +105,47 @@
       </div>
     </section>
 
-    <!-- Auto-Trading Bot Panel -->
+    <!-- Auto-Bot -->
     <section id="tab-autobot" class="tab-panel">
       <div class="card">
         <h2 data-i18n="autobot_title">محرك التداول الآلي المزدوج (DEMO + LIVE)</h2>
-        <p class="kpi-sub" style="margin-bottom:12px;">
-          يفحص الشموع المغلقة تلقائياً وينفذ استراتيجية تقاطع EMA 9/21 مع إدارة المخاطر على الحساب التجريبي والحقيقي بالتوازي.
-        </p>
         <div class="form-grid">
-          <label class="field">وضع التنفيذ الآلي
+          <label class="field">وضع التشغيل الآلي
             <select id="autoBotModeSelect">
               <option value="DEMO_ONLY">تجريبي فقط (DEMO ONLY)</option>
               <option value="DUAL">متوازي معاً (DEMO + LIVE DUAL)</option>
               <option value="LIVE_ONLY">حقيقي فقط (LIVE ONLY)</option>
             </select>
           </label>
-          <label class="field">الإطار الزمني للفحص
+          <label class="field">الإطار الزمني
             <select id="autoBotIntervalSelect">
-              <option value="5min">5 دقائق (5m)</option>
-              <option value="15min" selected>15 دقيقة (15m)</option>
-              <option value="1h">ساعة (1h)</option>
+              <option value="5min">5 دقائق</option>
+              <option value="15min" selected>15 دقيقة</option>
+              <option value="1h">1 ساعة</option>
             </select>
           </label>
-          <label class="field">نسبة المخاطرة لكل صفقة (%)
-            <input id="autoBotRiskInput" type="number" value="1.0" min="0.1" max="10" step="0.1" />
-          </label>
-          <label class="field">أقصى خسارة يومية للإيقاف التلقائي (%)
-            <input id="autoBotMaxLossInput" type="number" value="3.0" min="0.5" max="15" step="0.5" />
-          </label>
-        </div>
-        <div class="btn-row" style="margin-top:12px;">
-          <button id="startAutoBotBtn" class="btn demo" type="button">تشغيل التداول الآلي الآن</button>
-          <button id="stopAutoBotBtn" class="btn danger" type="button" disabled>إيقاف طارئ (KILL SWITCH)</button>
-          <button id="tickNowBtn" class="btn secondary" type="button">فحص إشارة فوري</button>
-        </div>
-        <div id="autoBotStatusBox" style="margin-top:12px;"></div>
-      </div>
-
-      <div class="card">
-        <h2>سجل عمليات البوت الآلي</h2>
-        <div id="autoBotLogsBox" class="kpi-sub" style="font-family:monospace; white-space:pre-line; max-height:240px; overflow-y:auto;">لا توجد عمليات آلية بعد.</div>
-      </div>
-    </section>
-
-    <!-- MT5 Execution Terminal -->
-    <section id="tab-mt5" class="tab-panel">
-      <div class="card">
-        <h2>ربط جسر MT5 الآمن (HTTPS + Bearer Token)</h2>
-        <div class="form-grid">
-          <label class="field">رابط جسر MT5 (HTTPS)
-            <input id="mt5UrlInput" type="url" placeholder="https://example.com" />
-          </label>
-          <label class="field">رمز المصادقة (في الذاكرة فقط)
-            <input id="mt5TokenInput" type="password" placeholder="لا يُحفظ على الجهاز" />
+          <label class="field">المخاطرة (%)
+            <input id="autoBotRiskInput" type="number" value="1.0" step="0.1" />
           </label>
         </div>
         <div class="btn-row">
-          <button id="mt5HealthBtn" class="btn secondary" type="button">فحص الاتصال</button>
-          <button id="mt5AccountBtn" class="btn secondary" type="button">قراءة بيانات الحساب</button>
+          <button id="startAutoBotBtn" class="btn demo" type="button">تشغيل التداول الآلي</button>
+          <button id="stopAutoBotBtn" class="btn danger" type="button">إيقاف طارئ (KILL SWITCH)</button>
+          <button id="tickNowBtn" class="btn secondary" type="button">فحص إشارة فوري</button>
         </div>
+        <div id="autoBotStatusBox" style="margin-top:10px;"></div>
       </div>
+      <div class="card" style="margin-top:12px;">
+        <h2>سجل عمليات البوت</h2>
+        <div id="autoBotLogsBox" class="kpi-sub" style="white-space:pre-line;">لا توجد سجلات بعد.</div>
+      </div>
+    </section>
 
+    <!-- MT5 -->
+    <section id="tab-mt5" class="tab-panel">
       <div class="card">
-        <h2>بطاقة تنفيذ الأوامر (تجريبي / حقيقي منفصلان)</h2>
+        <h2>تنفيذ الصفقات السريع (يدوي)</h2>
         <div class="form-grid">
-          <label class="field">الرمز
-            <input id="mt5Symbol" type="text" value="XAU/USD" />
-          </label>
           <label class="field">الاتجاه
             <select id="mt5Side">
               <option value="BUY">BUY (شراء)</option>
@@ -182,38 +153,82 @@
             </select>
           </label>
           <label class="field">الحجم (Lot)
-            <input id="mt5Lots" type="number" value="0.01" min="0.01" step="0.01" />
+            <input id="mt5Lots" type="number" value="0.01" step="0.01" />
           </label>
-          <label class="field">وقف الخسارة (SL — إلزامي للحقيقي)
-            <input id="mt5Sl" type="number" placeholder="مطلوب للأمر الحقيقي" step="any" />
+          <label class="field">وقف الخسارة (SL)
+            <input id="mt5Sl" type="number" step="any" />
           </label>
-          <label class="field">جني الأرباح (TP — اختياري)
-            <input id="mt5Tp" type="number" placeholder="اختياري" step="any" />
+          <label class="field">جني الأرباح (TP)
+            <input id="mt5Tp" type="number" step="any" />
           </label>
         </div>
         <div class="btn-row">
-          <button id="mt5ExecDemoBtn" class="btn demo" type="button">تنفيذ تجريبي (DEMO / PAPER)</button>
-          <button id="mt5ExecLiveBtn" class="btn danger" type="button" disabled>تنفيذ حقيقي (LIVE)</button>
+          <button id="mt5ExecDemoBtn" class="btn demo" type="button">تنفيذ صفقة تجريبية</button>
         </div>
-        <div id="mt5Output" style="margin-top:12px;"></div>
+        <div id="mt5Output" style="margin-top:10px;"></div>
       </div>
     </section>
 
     <!-- Analysis -->
     <section id="tab-analysis" class="tab-panel">
       <div class="card">
-        <h2>محرك التحليل متعدد الأطر الزمنية</h2>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>الإطار</th><th>الإشارة</th><th>القوة</th><th>EMA 20 / 50</th><th>RSI 14</th><th>ATR 14</th><th>حالة البيانات</th></tr>
-            </thead>
-            <tbody id="mtfTableBody"></tbody>
-          </table>
-        </div>
+        <h2>ملخص المؤشرات الفنية (15m)</h2>
+        <div id="analysisSummaryBox" class="kpi-sub">بانتظار جلب الشموع...</div>
       </div>
     </section>
 
     <!-- News -->
     <section id="tab-news" class="tab-panel">
       <div class="card">
+        <h2>الأخبار الاقتصادية الرسمية
+          <button id="refreshNewsBtn" class="btn secondary" type="button">تحديث</button>
+        </h2>
+        <div id="newsFeedList" class="kpi-sub" style="margin-top:10px;">اضغط تحديث لجلب الأخبار.</div>
+      </div>
+    </section>
+
+    <!-- Risk -->
+    <section id="tab-risk" class="tab-panel">
+      <div class="card">
+        <h2>حاسبة حجم الصفقة</h2>
+        <div class="form-grid">
+          <label class="field">الرصيد ($)<input id="riskBalance" type="number" value="10000" /></label>
+          <label class="field">المخاطرة (%)<input id="riskPct" type="number" value="1" /></label>
+          <label class="field">نقاط الوقف (Pips)<input id="riskPips" type="number" value="30" /></label>
+        </div>
+        <div class="btn-row"><button id="calcRiskBtn" class="btn" type="button">احسب اللوت</button></div>
+        <div id="riskOutput" style="margin-top:10px;"></div>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="card">
+        <h2 data-i18n="settings_lang_title">اللغة والإعدادات</h2>
+        <div class="form-grid">
+          <label class="field">اللغة (Language)
+            <select id="languageSelect">
+              <option value="ar">العربية</option>
+              <option value="en">English</option>
+              <option value="fr">Français</option>
+              <option value="es">Español</option>
+            </select>
+          </label>
+          <label class="field">رابط سيرفر Vercel
+            <input id="backendUrlInput" type="url" value="https://vercel.app" />
+          </label>
+        </div>
+        <div class="btn-row">
+          <button id="applyBackendBtn" class="btn" type="button">حفظ وتحديث الاتصال</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Live Confirmation Modal -->
+  <div id="liveConfirmModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h3>تأكيد تفعيل الحساب الحقيقي (LIVE)</h3>
+      <p class="kpi-sub" style="margin:8px 0;">تفعيل الوضع الحقيقي يسمح بتنفيذ الصفقات على حسابك الحقيقي بالتوازي أو منفرداً.</p>
+      <label class="check-row"><input id="chkRiskAck" type="checkbox" /> <span>أوافق على تحمل مخاطر التداول الحقيقي.</span></label>
+      <label class="field">اكتب كلمة LIVE للتأكيد:
