@@ -159,7 +159,7 @@
     saveConfig('hoksha_lang', lang);
     document.documentElement.lang = lang;
     document.documentElement.dir = dict.dir;
-    document.querySelectorAll('[data-i18n]').forEach((node) => {
+    document.querySelectorAll('[data-i18n]').forEach(function (node) {
       const k = node.getAttribute('data-i18n');
       if (dict[k]) node.textContent = dict[k];
     });
@@ -260,7 +260,7 @@
     const statusBox = el('autoBotStatusBox');
 
     if (startBtn) {
-      startBtn.addEventListener('click', async () => {
+      startBtn.addEventListener('click', async function () {
         if (!state.backendUrl) {
           statusBox.innerHTML = '<div class="alert-banner danger">يرجى ضبط رابط الخادم الوسيط في الإعدادات أولاً.</div>';
           return;
@@ -276,4 +276,3 @@
           enabled: true,
           mode: mode,
           symbol: inst ? inst.twelveDataSymbol : 'XAU/USD',
-          interval: el('autoBotIntervalSelect').value,
