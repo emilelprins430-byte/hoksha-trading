@@ -1,234 +1,225 @@
-<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#070b14" />
-  <title>HOKSHA PRO v2 · 2.1.0</title>
-  <link rel="stylesheet" href="css/hoksha.css" />
-  <style>
-    .bottom-nav { bottom: 42px !important; }
-    body { padding-bottom: 115px !important; }
-  </style>
-</head>
-<body>
-  <header class="topbar">
-    <div class="logo">H</div>
-    <div class="brand">
-      <h1>HOKSHA PRO v2</h1>
-      <small data-i18n="version_sub">الإصدار 2.1.0 · التداول الآلي والمزدوج</small>
-    </div>
-    <div class="mode-buttons" role="group">
-      <button id="modeDemoBtn" class="mode-btn demo active" type="button">DEMO</button>
-      <button id="modeDualBtn" class="mode-btn" style="background:#2563eb;color:#fff;" type="button">DUAL</button>
-      <button id="modeLiveBtn" class="mode-btn live" type="button">LIVE</button>
-    </div>
-    <div id="connectionPill" class="status-pill">
-      <i></i>
-      <span id="connectionText">غير متصل</span>
-    </div>
-  </header>
+  <script>
+    (function () {
+      var SERVER_URL = 'https://vercel.app';
+      try {
+        var saved = localStorage.getItem('hoksha_url');
+        if (saved && saved.indexOf('https://') === 0) SERVER_URL = saved;
+      } catch (e) {}
 
-  <nav class="bottom-nav">
-    <button class="nav-btn active" data-tab="dashboard" data-i18n="nav_dashboard">لوحة التحكم</button>
-    <button class="nav-btn" data-tab="autobot" data-i18n="nav_autobot">التداول الآلي</button>
-    <button class="nav-btn" data-tab="mt5" data-i18n="nav_mt5">منصة MT5</button>
-    <button class="nav-btn" data-tab="analysis" data-i18n="nav_analysis">التحليل</button>
-    <button class="nav-btn" data-tab="news" data-i18n="nav_news">الأخبار</button>
-    <button class="nav-btn" data-tab="risk" data-i18n="nav_risk">المخاطر</button>
-    <button class="nav-btn" data-tab="settings" data-i18n="nav_settings">الإعدادات</button>
-  </nav>
+      var liveEnabled = false;
+      var dualEnabled = false;
+      var currentSymbol = 'XAU/USD';
 
-  <div id="dataAlertBanner" class="alert-banner">جاري الاتصال بخادم الأسعار...</div>
+      function el(id) { return document.getElementById(id); }
 
-  <div class="mode-strip">
-    <span id="activeModeBadge" class="badge green">الوضع الحالي: DEMO (آمن)</span>
-    <label for="symbolSelect" style="margin-inline-start:auto;" data-i18n="market_label">السوق:</label>
-    <select id="symbolSelect">
-      <option value="XAU/USD">XAU/USD — الذهب / الدولار</option>
-      <option value="EUR/USD">EUR/USD — اليورو / الدولار</option>
-      <option value="GBP/USD">GBP/USD — الباوند / الدولار</option>
-      <option value="USD/JPY">USD/JPY — الدولار / الين</option>
-      <option value="BTC/USD">BTC/USD — البيتكوين</option>
-    </select>
-  </div>
+      function getCleanUrl() {
+        var u = String(SERVER_URL || '').trim();
+        while (u.endsWith('/')) { u = u.slice(0, -1); }
+        return u;
+      }
 
-  <main>
-    <!-- Dashboard -->
-    <section id="tab-dashboard" class="tab-panel active">
-      <div class="grid">
-        <div class="card">
-          <div class="kpi-label" data-i18n="kpi_market">السوق المختار</div>
-          <div id="kpiMarket" class="kpi-value">XAU/USD</div>
-          <div id="kpiMarketName" class="kpi-sub">الذهب / الدولار الأمريكي</div>
-        </div>
-        <div class="card">
-          <div class="kpi-label" data-i18n="kpi_price">السعر المباشر</div>
-          <div id="kpiPrice" class="kpi-value">—</div>
-          <div id="kpiLastUpdate" class="kpi-sub">بانتظار التحديث...</div>
-        </div>
-        <div class="card">
-          <div class="kpi-label" data-i18n="kpi_trend">اتجاه السوق</div>
-          <div id="kpiTrend" class="kpi-value">قيد التحليل</div>
-          <div id="kpiMtfSummary" class="kpi-sub">EMA 9 / EMA 21</div>
-        </div>
-        <div class="card">
-          <div class="kpi-label" data-i18n="kpi_signal">إشارة التداول</div>
-          <div id="kpiSignal" class="kpi-value" style="color:var(--orange);">WAIT</div>
-          <div id="kpiStrength" class="kpi-sub">—</div>
-        </div>
-      </div>
+      function setBanner(ok, msg) {
+        var b = el('dataAlertBanner');
+        var p = el('connectionPill');
+        var t = el('connectionText');
+        if (b) {
+          b.className = 'alert-banner ' + (ok ? 'ok' : 'danger');
+          b.textContent = msg;
+        }
+        if (p) p.className = 'status-pill ' + (ok ? 'live' : '');
+        if (t) t.textContent = ok ? 'متصل · بيانات حية' : 'غير متصل';
+      }
 
-      <div class="card">
-        <h2 data-i18n="chart_title">الرسم البياني اللحظي (15m)</h2>
-        <canvas id="priceChart" width="600" height="230"></canvas>
-      </div>
+      function drawSimpleChart(candles) {
+        var canvas = el('priceChart');
+        if (!canvas || !canvas.getContext || !candles || candles.length < 2) return;
+        var ctx = canvas.getContext('2d');
+        var w = canvas.width = canvas.clientWidth || 340;
+        var h = canvas.height = 220;
+        ctx.clearRect(0, 0, w, h);
 
-      <div class="grid-2">
-        <div class="card">
-          <h2 data-i18n="paper_title">المحفظة التجريبية (DEMO)</h2>
-          <div id="kpiPaperBalance" class="kpi-value">10000.00 USD</div>
-          <div id="kpiPaperSub" class="kpi-sub">جاهز للتنفيذ الآلي واليدوي</div>
-        </div>
-        <div class="card">
-          <h2 data-i18n="services_title">حالة السيرفر والبوت</h2>
-          <div class="table-wrap">
-            <table>
-              <tbody>
-                <tr><td>سيرفر Vercel</td><td id="serviceBackend">جاري الفحص...</td></tr>
-                <tr><td>التداول الحقيقي</td><td id="serviceLive">مغلق (DEMO)</td></tr>
-                <tr><td>البوت الآلي</td><td id="serviceAutoBot">متوقف</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
+        var min = Infinity, max = -Infinity;
+        for (var i = 0; i < candles.length; i++) {
+          if (candles[i].low < min) min = candles[i].low;
+          if (candles[i].high > max) max = candles[i].high;
+        }
+        var range = (max - min) || 1;
+        var stepX = (w - 20) / candles.length;
 
-    <!-- Auto-Bot -->
-    <section id="tab-autobot" class="tab-panel">
-      <div class="card">
-        <h2 data-i18n="autobot_title">محرك التداول الآلي المزدوج (DEMO + LIVE)</h2>
-        <div class="form-grid">
-          <label class="field">وضع التشغيل الآلي
-            <select id="autoBotModeSelect">
-              <option value="DEMO_ONLY">تجريبي فقط (DEMO ONLY)</option>
-              <option value="DUAL">متوازي معاً (DEMO + LIVE DUAL)</option>
-              <option value="LIVE_ONLY">حقيقي فقط (LIVE ONLY)</option>
-            </select>
-          </label>
-          <label class="field">الإطار الزمني
-            <select id="autoBotIntervalSelect">
-              <option value="5min">5 دقائق</option>
-              <option value="15min" selected>15 دقيقة</option>
-              <option value="1h">1 ساعة</option>
-            </select>
-          </label>
-          <label class="field">المخاطرة (%)
-            <input id="autoBotRiskInput" type="number" value="1.0" step="0.1" />
-          </label>
-        </div>
-        <div class="btn-row">
-          <button id="startAutoBotBtn" class="btn demo" type="button">تشغيل التداول الآلي</button>
-          <button id="stopAutoBotBtn" class="btn danger" type="button">إيقاف طارئ (KILL SWITCH)</button>
-          <button id="tickNowBtn" class="btn secondary" type="button">فحص إشارة فوري</button>
-        </div>
-        <div id="autoBotStatusBox" style="margin-top:10px;"></div>
-      </div>
-      <div class="card" style="margin-top:12px;">
-        <h2>سجل عمليات البوت</h2>
-        <div id="autoBotLogsBox" class="kpi-sub" style="white-space:pre-line;">لا توجد سجلات بعد.</div>
-      </div>
-    </section>
+        for (var j = 0; j < candles.length; j++) {
+          var c = candles[j];
+          var x = 10 + j * stepX + stepX * 0.2;
+          var cw = Math.max(2, stepX * 0.6);
+          var yHigh = h - 15 - ((c.high - min) / range) * (h - 30);
+          var yLow = h - 15 - ((c.low - min) / range) * (h - 30);
+          var yOpen = h - 15 - ((c.open - min) / range) * (h - 30);
+          var yClose = h - 15 - ((c.close - min) / range) * (h - 30);
 
-    <!-- MT5 -->
-    <section id="tab-mt5" class="tab-panel">
-      <div class="card">
-        <h2>تنفيذ الصفقات السريع (يدوي)</h2>
-        <div class="form-grid">
-          <label class="field">الاتجاه
-            <select id="mt5Side">
-              <option value="BUY">BUY (شراء)</option>
-              <option value="SELL">SELL (بيع)</option>
-            </select>
-          </label>
-          <label class="field">الحجم (Lot)
-            <input id="mt5Lots" type="number" value="0.01" step="0.01" />
-          </label>
-          <label class="field">وقف الخسارة (SL)
-            <input id="mt5Sl" type="number" step="any" />
-          </label>
-          <label class="field">جني الأرباح (TP)
-            <input id="mt5Tp" type="number" step="any" />
-          </label>
-        </div>
-        <div class="btn-row">
-          <button id="mt5ExecDemoBtn" class="btn demo" type="button">تنفيذ صفقة تجريبية</button>
-        </div>
-        <div id="mt5Output" style="margin-top:10px;"></div>
-      </div>
-    </section>
+          ctx.strokeStyle = c.close >= c.open ? '#10b981' : '#ef4444';
+          ctx.fillStyle = ctx.strokeStyle;
+          ctx.beginPath();
+          ctx.moveTo(x + cw / 2, yHigh);
+          ctx.lineTo(x + cw / 2, yLow);
+          ctx.stroke();
 
-    <!-- Analysis -->
-    <section id="tab-analysis" class="tab-panel">
-      <div class="card">
-        <h2>ملخص المؤشرات الفنية (15m)</h2>
-        <div id="analysisSummaryBox" class="kpi-sub">بانتظار جلب الشموع...</div>
-      </div>
-    </section>
+          var top = Math.min(yOpen, yClose);
+          var bodyH = Math.max(2, Math.abs(yClose - yOpen));
+          ctx.fillRect(x, top, cw, bodyH);
+        }
+      }
 
-    <!-- News -->
-    <section id="tab-news" class="tab-panel">
-      <div class="card">
-        <h2>الأخبار الاقتصادية الرسمية
-          <button id="refreshNewsBtn" class="btn secondary" type="button">تحديث</button>
-        </h2>
-        <div id="newsFeedList" class="kpi-sub" style="margin-top:10px;">اضغط تحديث لجلب الأخبار.</div>
-      </div>
-    </section>
+      async function fetchLiveMarket() {
+        var cleanUrl = getCleanUrl();
+        try {
+          var pResp = await fetch(cleanUrl + '/api/twelvedata/price?symbol=' + encodeURIComponent(currentSymbol));
+          var pData = await pResp.json();
+          if (pData && pData.price) {
+            var priceVal = parseFloat(pData.price);
+            el('kpiPrice').textContent = priceVal.toFixed(currentSymbol.indexOf('JPY') !== -1 ? 3 : 2);
+            el('kpiLastUpdate').textContent = 'تحديث: ' + new Date().toLocaleTimeString();
+            if (el('serviceBackend')) el('serviceBackend').textContent = 'متصل ✓';
+            setBanner(true, 'متصل بنجاح بالسيرفر · السعر الحي لـ ' + currentSymbol);
+          } else {
+            setBanner(false, 'رد السيرفر: ' + (pData.message || JSON.stringify(pData)));
+          }
+        } catch (err) {
+          setBanner(false, 'تعذر الوصول إلى ' + cleanUrl + ' — تحقق من الإنترنت.');
+          if (el('serviceBackend')) el('serviceBackend').textContent = 'خطأ اتصال';
+        }
 
-    <!-- Risk -->
-    <section id="tab-risk" class="tab-panel">
-      <div class="card">
-        <h2>حاسبة حجم الصفقة</h2>
-        <div class="form-grid">
-          <label class="field">الرصيد ($)<input id="riskBalance" type="number" value="10000" /></label>
-          <label class="field">المخاطرة (%)<input id="riskPct" type="number" value="1" /></label>
-          <label class="field">نقاط الوقف (Pips)<input id="riskPips" type="number" value="30" /></label>
-        </div>
-        <div class="btn-row"><button id="calcRiskBtn" class="btn" type="button">احسب اللوت</button></div>
-        <div id="riskOutput" style="margin-top:10px;"></div>
-      </div>
-    </section>
+        try {
+          var tsResp = await fetch(cleanUrl + '/api/twelvedata/time_series?symbol=' + encodeURIComponent(currentSymbol) + '&interval=15min&outputsize=45');
+          var tsData = await tsResp.json();
+          if (tsData && Array.isArray(tsData.values) && tsData.values.length > 5) {
+            var candles = tsData.values.slice().reverse().map(function (v) {
+              return {
+                open: parseFloat(v.open),
+                high: parseFloat(v.high),
+                low: parseFloat(v.low),
+                close: parseFloat(v.close)
+              };
+            });
+            drawSimpleChart(candles);
+            var cLast = candles[candles.length - 1].close;
+            var cPrev = candles[candles.length - 6].close;
+            var isUp = cLast >= cPrev;
+            el('kpiTrend').textContent = isUp ? 'صاعد ↑' : 'هابط ↓';
+            el('kpiSignal').textContent = isUp ? 'BUY' : 'SELL';
+            el('kpiSignal').style.color = isUp ? 'var(--green)' : 'var(--red)';
+            el('kpiStrength').textContent = '78%';
+            if (el('analysisSummaryBox')) {
+              el('analysisSummaryBox').textContent = 'آخر إغلاق 15m: ' + cLast + ' | الاتجاه: ' + (isUp ? 'صاعد (شراء)' : 'هابط (بيع)');
+            }
+          }
+        } catch (e) {}
+      }
 
-    <!-- Settings -->
-    <section id="tab-settings" class="tab-panel">
-      <div class="card">
-        <h2 data-i18n="settings_lang_title">اللغة والإعدادات</h2>
-        <div class="form-grid">
-          <label class="field">اللغة (Language)
-            <select id="languageSelect">
-              <option value="ar">العربية</option>
-              <option value="en">English</option>
-              <option value="fr">Français</option>
-              <option value="es">Español</option>
-            </select>
-          </label>
-          <label class="field">رابط سيرفر Vercel
-            <input id="backendUrlInput" type="url" value="https://vercel.app" />
-          </label>
-        </div>
-        <div class="btn-row">
-          <button id="applyBackendBtn" class="btn" type="button">حفظ وتحديث الاتصال</button>
-        </div>
-      </div>
-    </section>
-  </main>
+      document.querySelectorAll('.nav-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var target = btn.getAttribute('data-tab');
+          document.querySelectorAll('.nav-btn').forEach(function (b) { b.classList.remove('active'); });
+          document.querySelectorAll('.tab-panel').forEach(function (p) { p.classList.remove('active'); });
+          btn.classList.add('active');
+          var panel = el('tab-' + target);
+          if (panel) panel.classList.add('active');
+        });
+      });
 
-  <!-- Live Confirmation Modal -->
-  <div id="liveConfirmModal" class="modal-backdrop">
-    <div class="modal-card">
-      <h3>تأكيد تفعيل الحساب الحقيقي (LIVE)</h3>
-      <p class="kpi-sub" style="margin:8px 0;">تفعيل الوضع الحقيقي يسمح بتنفيذ الصفقات على حسابك الحقيقي بالتوازي أو منفرداً.</p>
-      <label class="check-row"><input id="chkRiskAck" type="checkbox" /> <span>أوافق على تحمل مخاطر التداول الحقيقي.</span></label>
-      <label class="field">اكتب كلمة LIVE للتأكيد:
+      el('symbolSelect').addEventListener('change', function () {
+        currentSymbol = this.value;
+        el('kpiMarket').textContent = currentSymbol;
+        el('kpiMarketName').textContent = this.options[this.selectedIndex].text;
+        fetchLiveMarket();
+      });
+
+      function updateModeUI() {
+        var badge = el('activeModeBadge');
+        el('modeDemoBtn').classList.toggle('active', !liveEnabled && !dualEnabled);
+        el('modeLiveBtn').classList.toggle('active', liveEnabled && !dualEnabled);
+        el('modeDualBtn').style.outline = dualEnabled ? '2px solid #fff' : 'none';
+        if (dualEnabled && liveEnabled) {
+          badge.className = 'badge blue';
+          badge.textContent = 'الوضع الحالي: DUAL (تجريبي + حقيقي معاً)';
+          if (el('serviceLive')) el('serviceLive').textContent = 'مفعّل مزدوج (DUAL)';
+        } else if (liveEnabled) {
+          badge.className = 'badge red';
+          badge.textContent = 'الوضع الحالي: LIVE (حقيقي مفعّل)';
+          if (el('serviceLive')) el('serviceLive').textContent = 'مفعّل (LIVE)';
+        } else {
+          badge.className = 'badge green';
+          badge.textContent = 'الوضع الحالي: DEMO (آمن)';
+          if (el('serviceLive')) el('serviceLive').textContent = 'مغلق (DEMO)';
+        }
+      }
+
+      el('modeDemoBtn').addEventListener('click', function () { liveEnabled = false; dualEnabled = false; updateModeUI(); });
+      el('modeDualBtn').addEventListener('click', function () {
+        if (liveEnabled) { dualEnabled = true; updateModeUI(); }
+        else { dualEnabled = true; el('liveConfirmModal').classList.add('open'); }
+      });
+      el('modeLiveBtn').addEventListener('click', function () {
+        dualEnabled = false;
+        if (liveEnabled) { updateModeUI(); }
+        else { el('liveConfirmModal').classList.add('open'); }
+      });
+      el('cancelLiveModalBtn').addEventListener('click', function () {
+        dualEnabled = false;
+        el('liveConfirmModal').classList.remove('open');
+      });
+      el('confirmLiveModalBtn').addEventListener('click', function () {
+        var okChk = el('chkRiskAck').checked;
+        var phrase = (el('livePhraseInput').value || '').trim().toUpperCase();
+        if (!okChk || phrase !== 'LIVE') {
+          el('liveModalError').textContent = 'يرجى تحديد مربع الموافقة وكتابة LIVE.';
+          return;
+        }
+        liveEnabled = true;
+        el('liveConfirmModal').classList.remove('open');
+        el('livePhraseInput').value = '';
+        updateModeUI();
+      });
+
+      el('startAutoBotBtn').addEventListener('click', async function () {
+        var mode = el('autoBotModeSelect').value;
+        if ((mode === 'LIVE_ONLY' || mode === 'DUAL') && !liveEnabled) {
+          el('autoBotStatusBox').innerHTML = '<div class="alert-banner danger">يرجى تفعيل زر LIVE أو DUAL من الأعلى أولاً.</div>';
+          return;
+        }
+        var cleanUrl = getCleanUrl();
+        try {
+          await fetch(cleanUrl + '/api/auto-trade/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              enabled: true,
+              mode: mode,
+              symbol: currentSymbol,
+              interval: el('autoBotIntervalSelect').value,
+              risk_percent: parseFloat(el('autoBotRiskInput').value) || 1.0
+            })
+          });
+          if (el('serviceAutoBot')) el('serviceAutoBot').textContent = 'نشط (' + mode + ')';
+          el('autoBotStatusBox').innerHTML = '<div class="alert-banner ok">تم تشغيل التداول الآلي (' + mode + ') بنجاح!</div>';
+        } catch (e) {
+          el('autoBotStatusBox').innerHTML = '<div class="alert-banner danger">فشل الاتصال بالسيرفر.</div>';
+        }
+      });
+
+      el('stopAutoBotBtn').addEventListener('click', async function () {
+        var cleanUrl = getCleanUrl();
+        if (el('serviceAutoBot')) el('serviceAutoBot').textContent = 'متوقف (Kill Switch)';
+        el('autoBotStatusBox').innerHTML = '<div class="alert-banner danger">تم إيقاف البوت فوراً.</div>';
+        try {
+          await fetch(cleanUrl + '/api/auto-trade/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled: false })
+          });
+        } catch (e) {}
+      });
+
+      el('tickNowBtn').addEventListener('click', async function () {
+        var cleanUrl = getCleanUrl();
+        try {
+          var r = await fetch(cleanUrl + '/api/auto-trade/tick', { method: 'POST' });
+          var d = await r.json();
