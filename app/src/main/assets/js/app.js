@@ -1,17 +1,17 @@
 (function () {
   'use strict';
 
-  const markets = window.HokshaMarkets;
-  const analysis = window.HokshaAnalysis;
-  const risk = window.HokshaRisk;
-  const paperMod = window.HokshaPaper;
-  const providerMod = window.HokshaDataProvider;
-  const newsMod = window.HokshaNews;
-  const chartMod = window.HokshaChart;
+  var markets = window.HokshaMarkets;
+  var analysis = window.HokshaAnalysis;
+  var risk = window.HokshaRisk;
+  var paperMod = window.HokshaPaper;
+  var providerMod = window.HokshaDataProvider;
+  var newsMod = window.HokshaNews;
+  var chartMod = window.HokshaChart;
 
-  const DEFAULT_BACKEND_URL = 'https://vercel.app';
+  var DEFAULT_BACKEND_URL = 'https://vercel.app';
 
-  const I18N = {
+  var I18N = {
     ar: {
       dir: 'rtl',
       version_sub: 'الإصدار 2.0.0 · التداول الآلي والمزدوج',
@@ -106,6 +106,14 @@
     }
   };
 
+  function stripTrailingSlashes(url) {
+    var s = String(url || '').trim();
+    while (s.endsWith('/')) {
+      s = s.slice(0, -1);
+    }
+    return s;
+  }
+
   function getSavedConfig(key, fallback) {
     try {
       return window.localStorage.getItem(key) || fallback;
@@ -120,11 +128,11 @@
     } catch (_) {}
   }
 
-  const initialBackendUrl = getSavedConfig('hoksha_backend_url', DEFAULT_BACKEND_URL);
-  const account = paperMod.createPaperAccount({ initialBalance: 10000, dailyLossLimitPercent: 3 });
-  const dataClient = providerMod.createClient({ backendBaseUrl: initialBackendUrl });
+  var initialBackendUrl = stripTrailingSlashes(getSavedConfig('hoksha_backend_url', DEFAULT_BACKEND_URL));
+  var account = paperMod.createPaperAccount({ initialBalance: 10000, dailyLossLimitPercent: 3 });
+  var dataClient = providerMod.createClient({ backendBaseUrl: initialBackendUrl });
 
-  const state = {
+  var state = {
     backendUrl: initialBackendUrl,
     lang: getSavedConfig('hoksha_lang', 'ar'),
     refreshSec: Number(getSavedConfig('hoksha_refresh_sec', '15')) || 15,
@@ -154,13 +162,13 @@
   function el(id) { return document.getElementById(id); }
 
   function applyLanguage(lang) {
-    const dict = I18N[lang] || I18N.ar;
+    var dict = I18N[lang] || I18N.ar;
     state.lang = lang;
     saveConfig('hoksha_lang', lang);
     document.documentElement.lang = lang;
     document.documentElement.dir = dict.dir;
     document.querySelectorAll('[data-i18n]').forEach(function (node) {
-      const k = node.getAttribute('data-i18n');
+      var k = node.getAttribute('data-i18n');
       if (dict[k]) node.textContent = dict[k];
     });
   }
@@ -182,10 +190,10 @@
 
   async function syncMarketData() {
     if (!state.backendUrl) return;
-    const inst = markets.getInstrument(state.selectedSymbol);
+    var inst = markets.getInstrument(state.selectedSymbol);
     if (!inst) return;
 
-    const priceRes = await dataClient.fetchPrice(inst.twelveDataSymbol);
+    var priceRes = await dataClient.fetchPrice(inst.twelveDataSymbol);
     if (priceRes.ok) {
       state.dataAvailable = true;
       state.dataStale = false;
@@ -199,7 +207,7 @@
       state.connectionError = priceRes.messageAr || 'تعذر جلب السعر';
     }
 
-    const tsRes = await dataClient.fetchTimeSeries(inst.twelveDataSymbol, '15min', 60);
+    var tsRes = await dataClient.fetchTimeSeries(inst.twelveDataSymbol, '15min', 60);
     if (tsRes.ok && Array.isArray(tsRes.candles)) {
       state.candlesByTf['15m'] = tsRes.candles;
       state.lastAnalysis = analysis.analyzeMultiTimeframe(state.candlesByTf);
@@ -216,23 +224,23 @@
 
   async function runAutoBotTick() {
     if (!state.backendUrl) return;
-    const cleanBase = state.backendUrl.replace(/\/+$/, '');
+    var cleanBase = stripTrailingSlashes(state.backendUrl);
     try {
-      const resp = await fetch(cleanBase + '/api/auto-trade/tick', { method: 'POST' });
-      const data = await resp.json();
+      var resp = await fetch(cleanBase + '/api/auto-trade/tick', { method: 'POST' });
+      var data = await resp.json();
       if (data && data.ok) {
         if (data.state && Array.isArray(data.state.logs)) {
-          const logsBox = el('autoBotLogsBox');
+          var logsBox = el('autoBotLogsBox');
           if (logsBox) logsBox.textContent = data.state.logs.join('\n') || 'لا توجد سجلات بعد.';
         }
         if (data.signal === 'BUY' || data.signal === 'SELL') {
-          const targets = Array.isArray(data.executed_on) ? data.executed_on : new Array();
+          var targets = Array.isArray(data.executed_on) ? data.executed_on : new Array();
           addAudit('AUTO_SIGNAL', 'إشارة آلية ' + data.signal + ' على ' + data.symbol + ' @ ' + data.price);
           if (targets.indexOf('DEMO') !== -1 && state.dataAvailable) {
-            const inst = markets.getInstrument(state.selectedSymbol);
-            const slDist = data.price * 0.003;
-            const sl = data.signal === 'BUY' ? data.price - slDist : data.price + slDist;
-            const tp = data.signal === 'BUY' ? data.price + slDist * 2 : data.price - slDist * 2;
+            var inst = markets.getInstrument(state.selectedSymbol);
+            var slDist = data.price * 0.003;
+            var sl = data.signal === 'BUY' ? data.price - slDist : data.price + slDist;
+            var tp = data.signal === 'BUY' ? data.price + slDist * 2 : data.price - slDist * 2;
             account.openPaperTrade({
               dataAvailable: true,
               dataStale: false,
@@ -254,10 +262,10 @@
   }
 
   function bindAutoBotControls() {
-    const startBtn = el('startAutoBotBtn');
-    const stopBtn = el('stopAutoBotBtn');
-    const tickBtn = el('tickNowBtn');
-    const statusBox = el('autoBotStatusBox');
+    var startBtn = el('startAutoBotBtn');
+    var stopBtn = el('stopAutoBotBtn');
+    var tickBtn = el('tickNowBtn');
+    var statusBox = el('autoBotStatusBox');
 
     if (startBtn) {
       startBtn.addEventListener('click', async function () {
@@ -265,14 +273,12 @@
           statusBox.innerHTML = '<div class="alert-banner danger">يرجى ضبط رابط الخادم الوسيط في الإعدادات أولاً.</div>';
           return;
         }
-        const mode = el('autoBotModeSelect').value;
+        var mode = el('autoBotModeSelect').value;
         if ((mode === 'LIVE_ONLY' || mode === 'DUAL') && !account.isLiveTradingAllowed()) {
           statusBox.innerHTML = '<div class="alert-banner danger">لتشغيل الوضع الحقيقي أو المتوازي، يجب تفعيل زر LIVE من الشريط العلوي وإتمام تأكيد الأمان أولاً.</div>';
           return;
         }
 
-        const inst = markets.getInstrument(state.selectedSymbol);
-        const payload = {
+        var inst = markets.getInstrument(state.selectedSymbol);
+        var payload = {
           enabled: true,
-          mode: mode,
-          symbol: inst ? inst.twelveDataSymbol : 'XAU/USD',
