@@ -8,13 +8,11 @@
   'use strict';
 
   /**
-   * Twelve Data REST + WebSocket Data Provider.
+   * Twelve Data REST Data Provider with Bearer Token Authentication.
    * Security policy:
-   *  - NEVER persists API keys in browser storage.
-   *  - NEVER logs API keys.
-   *  - Prefers a secure server-side backend proxy URL (backend_proxy/server.py).
-   *  - When no backend proxy or native bridge key is configured, returns explicit
-   *    NO_BACKEND / NO_API_KEY errors without generating fake prices.
+   *  - NEVER persists third-party API keys (Twelve Data / OpenAI) in browser storage.
+   *  - NEVER logs tokens or API keys.
+   *  - Connects to the secure server-side backend proxy (Vercel / Flask) using ADMIN_TOKEN.
    */
 
   function parseTwelveDataTimeSeries(payload) {
@@ -94,6 +92,7 @@
   function createClient(config) {
     const cfg = config || {};
     let backendBaseUrl = typeof cfg.backendBaseUrl === 'string' ? cfg.backendBaseUrl.trim().replace(/\/+$/, '') : '';
+    let adminToken = typeof cfg.adminToken === 'string' ? cfg.adminToken.trim() : '';
     let ws = null;
     let status = 'DISCONNECTED';
 
@@ -101,14 +100,54 @@
       backendBaseUrl = typeof url === 'string' ? url.trim().replace(/\/+$/, '') : '';
     }
 
+    function setAdminToken(token) {
+      adminToken = typeof token === 'string' ? token.trim() : '';
+    }
+
+    function buildHeaders(extraHeaders) {
+      const headers = Object.assign({ Accept: 'application/json' }, extraHeaders || {});
+      if (adminToken) {
+        headers['Authorization'] = `Bearer ${adminToken}`;
+      }
+      return headers;
+    }
+
     function getBackendStatus() {
       return {
         configured: Boolean(backendBaseUrl),
-        serverSideProtectionActive: Boolean(backendBaseUrl),
-        noteAr: backendBaseUrl
-          ? 'تم ضبط عنوان خادم وسيط (Backend Proxy)'
-          : 'لا يوجد Backend فعلي متصل — حماية المفاتيح الخادمية غير مفعلة حالياً'
+        authenticated: Boolean(adminToken),
+        serverSideProtectionActive: Boolean(backendBaseUrl && adminToken),
+        noteAr: !backendBaseUrl
+          ? 'لا يوجد Backend فعلي متصل — حماية المفاتيح الخادمية غير مفعلة حالياً'
+          : !adminToken
+            ? 'تم ضبط الخادم الوسيط ولكن ينقص إدخال ADMIN_TOKEN للمصادقة'
+            : 'تم ضبط الخادم الوسيط وتفعيل المصادقة الآمنة بنجاح'
       };
+    }
+
+    async function authorizedRequest(path, options) {
+      if (!backendBaseUrl) {
+        return { ok: false, error: 'NO_BACKEND', messageAr: 'لا يوجد Backend Proxy مضبوط' };
+      }
+      const opts = options || {};
+      const headers = buildHeaders(Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {}));
+      try {
+        const res = await fetch(`${backendBaseUrl}${path}`, Object.assign({}, opts, { headers }));
+        if (res.status === 401) {
+          return { ok: false, error: 'UNAUTHORIZED', messageAr: 'رمز الحماية (ADMIN_TOKEN) غير صحيح أو مفقود (HTTP 401)' };
+        }
+        const json = await res.json().catch(() => null);
+        if (!res.ok) {
+          return {
+            ok: false,
+            error: (json && json.error) || 'HTTP_ERROR',
+            messageAr: (json && json.message) || `خطأ من الخادم (HTTP ${res.status})`
+          };
+        }
+        return { ok: true, data: json };
+      } catch (_err) {
+        return { ok: false, error: 'NETWORK_ERROR', messageAr: 'تعذر الوصول إلى الخادم الوسيط على Vercel' };
+      }
     }
 
     async function fetchTimeSeries(symbol, interval, outputSize) {
@@ -121,7 +160,10 @@
       }
       const url = `${backendBaseUrl}/api/twelvedata/time_series?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&outputsize=${encodeURIComponent(outputSize || 120)}`;
       try {
-        const res = await fetch(url, { method: 'GET', headers: { Accept: 'application/json' } });
+        const res = await fetch(url, { method: 'GET', headers: buildHeaders() });
+        if (res.status === 401) {
+          return { ok: false, error: 'UNAUTHORIZED', messageAr: 'رفض الخادم طلب الشموع (HTTP 401) — تأكد من ADMIN_TOKEN في الإعدادات' };
+        }
         if (res.status === 429) {
           return { ok: false, error: 'RATE_LIMITED', messageAr: 'تجاوز حد طلبات Twelve Data (429)' };
         }
@@ -129,8 +171,10 @@
           return { ok: false, error: 'HTTP_ERROR', messageAr: `تعذر جلب الشموع (HTTP ${res.status})` };
         }
         const json = await res.json();
+        status = 'CONNECTED';
         return parseTwelveDataTimeSeries(json);
       } catch (_err) {
+        status = 'DISCONNECTED';
         return { ok: false, error: 'NETWORK_ERROR', messageAr: 'انقطع الاتصال بالشبكة أو تعذر الوصول إلى الخادم الوسيط' };
       }
     }
@@ -145,7 +189,10 @@
       }
       const url = `${backendBaseUrl}/api/twelvedata/price?symbol=${encodeURIComponent(symbol)}`;
       try {
-        const res = await fetch(url, { method: 'GET', headers: { Accept: 'application/json' } });
+        const res = await fetch(url, { method: 'GET', headers: buildHeaders() });
+        if (res.status === 401) {
+          return { ok: false, error: 'UNAUTHORIZED', messageAr: 'رفض الخادم طلب السعر (HTTP 401) — تأكد من ADMIN_TOKEN في الإعدادات' };
+        }
         if (res.status === 429) {
           return { ok: false, error: 'RATE_LIMITED', messageAr: 'تجاوز حد طلبات Twelve Data (429)' };
         }
@@ -153,8 +200,10 @@
           return { ok: false, error: 'HTTP_ERROR', messageAr: `تعذر جلب السعر (HTTP ${res.status})` };
         }
         const json = await res.json();
+        status = 'CONNECTED';
         return parseTwelveDataPrice(json);
       } catch (_err) {
+        status = 'DISCONNECTED';
         return { ok: false, error: 'NETWORK_ERROR', messageAr: 'فشل الاتصال بخدمة الأسعار' };
       }
     }
@@ -169,6 +218,8 @@
 
     return {
       setBackendUrl,
+      setAdminToken,
+      authorizedRequest,
       getBackendStatus,
       fetchPrice,
       fetchTimeSeries,
