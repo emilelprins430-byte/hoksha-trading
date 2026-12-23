@@ -1,293 +1,280 @@
 (function () {
   'use strict';
 
+  var DEFAULT_URL = 'https://vercel.app';
+  var STORAGE_URL_KEY = 'hoksha_url_v3';
+  var STORAGE_TOKEN_KEY = 'hoksha_admin_token_v3';
+  var STORAGE_LANG_KEY = 'hoksha_lang_v3';
+
   var markets = window.HokshaMarkets;
   var analysis = window.HokshaAnalysis;
-  var risk = window.HokshaRisk;
+  var riskMod = window.HokshaRisk;
   var paperMod = window.HokshaPaper;
   var providerMod = window.HokshaDataProvider;
-  var newsMod = window.HokshaNews;
   var chartMod = window.HokshaChart;
 
-  var DEFAULT_BACKEND_URL = 'https://vercel.app';
-
-  var I18N = {
-    ar: {
-      dir: 'rtl',
-      version_sub: 'الإصدار 2.1.0 · التداول الآلي والمزدوج',
-      disconnected: 'غير متصل بمصدر الأسعار',
-      nav_dashboard: 'لوحة التحكم',
-      nav_autobot: 'التداول الآلي',
-      nav_mt5: 'منصة MT5',
-      nav_analysis: 'التحليل الفني',
-      nav_news: 'الأخبار',
-      nav_risk: 'المخاطر',
-      nav_audit: 'السجل',
-      nav_settings: 'الإعدادات',
-      market_label: 'السوق:',
-      kpi_market: 'السوق والرمز المختار',
-      kpi_price: 'السعر الفعلي وآخر تحديث',
-      kpi_trend: 'اتجاه السوق',
-      kpi_signal: 'آخر إشارة تداول / القوة',
-      chart_title: 'الرسم البياني (15m) مع EMA 20 / EMA 50',
-      paper_title: 'الحساب التجريبي (Paper Trading)',
-      services_title: 'حالة الأخبار والخدمات',
-      autobot_title: 'محرك التداول الآلي المزدوج (DEMO + LIVE)',
-      settings_lang_title: 'اللغة والتخصيص (Language & Preferences)'
-    },
-    en: {
-      dir: 'ltr',
-      version_sub: 'v2.1.0 · Auto & Dual Trading Terminal',
-      disconnected: 'Disconnected from Price Feed',
-      nav_dashboard: 'Dashboard',
-      nav_autobot: 'Auto-Bot',
-      nav_mt5: 'MT5 Terminal',
-      nav_analysis: 'Analysis',
-      nav_news: 'News',
-      nav_risk: 'Risk',
-      nav_audit: 'Audit Log',
-      nav_settings: 'Settings',
-      market_label: 'Market:',
-      kpi_market: 'Selected Market',
-      kpi_price: 'Live Price & Update',
-      kpi_trend: 'Market Trend',
-      kpi_signal: 'Signal / Strength',
-      chart_title: '15m Price Chart with EMA 20 / EMA 50',
-      paper_title: 'Paper Trading Account (DEMO)',
-      services_title: 'Services & News Status',
-      autobot_title: 'Dual Auto-Trading Engine (DEMO + LIVE)',
-      settings_lang_title: 'Language & Preferences'
-    },
-    fr: {
-      dir: 'ltr',
-      version_sub: 'v2.1.0 · Trading Automatique & Double',
-      disconnected: 'Déconnecté du flux de prix',
-      nav_dashboard: 'Tableau',
-      nav_autobot: 'Bot Auto',
-      nav_mt5: 'Terminal MT5',
-      nav_analysis: 'Analyse',
-      nav_news: 'Actualités',
-      nav_risk: 'Risque',
-      nav_audit: 'Journal',
-      nav_settings: 'Paramètres',
-      market_label: 'Marché:',
-      kpi_market: 'Marché Sélectionné',
-      kpi_price: 'Prix en Direct',
-      kpi_trend: 'Tendance du Marché',
-      kpi_signal: 'Signal / Force',
-      chart_title: 'Graphique 15m avec EMA 20 / EMA 50',
-      paper_title: 'Compte Démo (Paper Trading)',
-      services_title: 'État des Services',
-      autobot_title: 'Moteur de Trading Automatique (DEMO + LIVE)',
-      settings_lang_title: 'Langue et Préférences'
-    },
-    es: {
-      dir: 'ltr',
-      version_sub: 'v2.1.0 · Trading Automático y Dual',
-      disconnected: 'Desconectado de precios',
-      nav_dashboard: 'Panel',
-      nav_autobot: 'Bot Auto',
-      nav_mt5: 'Terminal MT5',
-      nav_analysis: 'Análisis',
-      nav_news: 'Noticias',
-      nav_risk: 'Riesgo',
-      nav_audit: 'Registro',
-      nav_settings: 'Ajustes',
-      market_label: 'Mercado:',
-      kpi_market: 'Mercado Seleccionado',
-      kpi_price: 'Precio en Vivo',
-      kpi_trend: 'Tendencia del Mercado',
-      kpi_signal: 'Señal / Fuerza',
-      chart_title: 'Gráfico 15m con EMA 20 / EMA 50',
-      paper_title: 'Cuenta Demo (Paper Trading)',
-      services_title: 'Estado de Servicios',
-      autobot_title: 'Motor de Trading Automático (DEMO + LIVE)',
-      settings_lang_title: 'Idioma y Preferencias'
-    }
-  };
-
-  function stripTrailingSlashes(url) {
-    var s = String(url || '').trim();
-    while (s.endsWith('/')) {
-      s = s.slice(0, -1);
-    }
-    return s;
+  function cleanUrl(u) {
+    return String(u || '').trim().replace(/\/+$/, '');
   }
 
-  function getSavedConfig(key, fallback) {
-    try {
-      return window.localStorage.getItem(key) || fallback;
-    } catch (_) {
-      return fallback;
-    }
+  function getSaved(key, fallback) {
+    try { return window.localStorage.getItem(key) || fallback; } catch (_) { return fallback; }
   }
 
-  function saveConfig(key, val) {
-    try {
-      window.localStorage.setItem(key, val);
-    } catch (_) {}
+  function setSaved(key, val) {
+    try { window.localStorage.setItem(key, val); } catch (_) {}
   }
-
-  var initialBackendUrl = stripTrailingSlashes(getSavedConfig('hoksha_backend_url', DEFAULT_BACKEND_URL));
-  var initialAdminToken = getSavedConfig('hoksha_admin_token', '');
-
-  var account = paperMod ? paperMod.createPaperAccount({ initialBalance: 10000, dailyLossLimitPercent: 3 }) : null;
-  var dataClient = providerMod.createClient({
-    backendBaseUrl: initialBackendUrl,
-    adminToken: initialAdminToken
-  });
 
   var state = {
-    backendUrl: initialBackendUrl,
-    adminToken: initialAdminToken,
-    lang: getSavedConfig('hoksha_lang', 'ar'),
-    refreshSec: Number(getSavedConfig('hoksha_refresh_sec', '15')) || 15,
-    selectedSymbol: markets ? markets.getDefaultSymbol() : 'XAU/USD',
-    dualModeActive: false,
+    serverUrl: cleanUrl(getSaved(STORAGE_URL_KEY, DEFAULT_URL)),
+    adminToken: getSaved(STORAGE_TOKEN_KEY, '').trim(),
+    lang: getSaved(STORAGE_LANG_KEY, 'ar'),
+    symbol: 'XAU/USD',
+    mode: 'DEMO',
+    liveUnlocked: false,
     autoBotRunning: false,
     autoBotTimer: null,
-    priceTimer: null,
-    dataAvailable: false,
-    dataStale: true,
+    pollTimer: null,
     lastPrice: null,
-    lastUpdateIso: null,
-    priceSource: 'غير متصل',
-    connectionError: 'جاري الاتصال بخادم البيانات...',
-    candlesByTf: { '5m': [], '15m': [], '1h': [], '4h': [] },
-    lastAnalysis: null,
-    newsItems: [],
-    newsStatus: 'بانتظار التحديث',
-    mt5Url: getSavedConfig('hoksha_mt5_url', ''),
-    mt5Token: getSavedConfig('hoksha_mt5_token', ''),
-    mt5Connected: false,
-    mt5StatusText: 'غير متصل',
-    mt5AccountInfo: null,
-    auditLog: []
+    candles: [],
+    paperBalance: 10000.00
   };
+
+  var dataClient = providerMod.createClient({
+    backendBaseUrl: state.serverUrl,
+    adminToken: state.adminToken
+  });
 
   function el(id) { return document.getElementById(id); }
 
-  function applyLanguage(lang) {
-    var dict = I18N[lang] || I18N.ar;
-    state.lang = lang;
-    saveConfig('hoksha_lang', lang);
-    document.documentElement.lang = lang;
-    document.documentElement.dir = dict.dir;
-    document.querySelectorAll('[data-i18n]').forEach(function (node) {
-      var k = node.getAttribute('data-i18n');
-      if (dict[k]) node.textContent = dict[k];
-    });
-  }
+  function setConnectionStatus(ok, message) {
+    var pill = el('connectionPill');
+    var txt = el('connectionText');
+    var banner = el('dataAlertBanner');
+    var srvCell = el('serviceBackend');
 
-  function addAudit(type, message) {
-    state.auditLog.unshift({
-      time: new Date().toISOString().replace('T', ' ').slice(0, 19),
-      type: type,
-      message: message
-    });
-    if (state.auditLog.length > 100) state.auditLog.pop();
-    renderAudit();
-  }
-
-  function formatNumber(n, decimals) {
-    if (typeof n !== 'number' || !Number.isFinite(n)) return '—';
-    return n.toFixed(decimals === undefined ? 2 : decimals);
-  }
-
-  function getTwelveSymbol() {
-    if (markets && typeof markets.getInstrument === 'function') {
-      var inst = markets.getInstrument(state.selectedSymbol);
-      if (inst && inst.twelveDataSymbol) return inst.twelveDataSymbol;
+    if (txt) txt.textContent = ok ? 'متصل بالسيرفر' : 'غير متصل';
+    if (pill) {
+      pill.classList.toggle('connected', Boolean(ok));
+      pill.classList.toggle('disconnected', !ok);
     }
-    return state.selectedSymbol || 'XAU/USD';
+    if (banner) {
+      banner.textContent = message;
+      banner.style.display = ok ? 'none' : 'block';
+    }
+    if (srvCell) {
+      srvCell.textContent = ok ? 'متصل (Vercel v2.1)' : message;
+      srvCell.style.color = ok ? 'var(--green, #10b981)' : 'var(--red, #ef4444)';
+    }
   }
 
-  async function syncMarketData() {
-    if (!state.backendUrl) {
-      state.connectionError = 'يرجى ضبط رابط الخادم الوسيط في الإعدادات.';
-      renderAll();
+  function drawSimpleChart(canvas, candles) {
+    if (!canvas || !candles || candles.length < 2) return;
+    if (chartMod && typeof chartMod.renderCandles === 'function') {
+      chartMod.renderCandles(canvas, candles);
+      return;
+    }
+    var ctx = canvas.getContext('2d');
+    var w = canvas.width;
+    var h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    var closes = candles.map(function (c) { return c.close; });
+    var min = Math.min.apply(null, closes);
+    var max = Math.max.apply(null, closes);
+    var range = (max - min) || 1;
+
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    closes.forEach(function (val, idx) {
+      var x = (idx / (closes.length - 1)) * (w - 20) + 10;
+      var y = h - 15 - ((val - min) / range) * (h - 30);
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }
+
+  function computeIndicators(candles) {
+    if (!candles || candles.length < 25) return null;
+    var closes = candles.map(function (c) { return c.close; });
+    function ema(arr, p) {
+      var k = 2 / (p + 1);
+      var e = arr.slice(0, p).reduce(function (a, b) { return a + b; }, 0) / p;
+      for (var i = p; i < arr.length; i++) e = arr[i] * k + e * (1 - k);
+      return e;
+    }
+    var ema9 = ema(closes, 9);
+    var ema21 = ema(closes, 21);
+    var prev9 = ema(closes.slice(0, -1), 9);
+    var prev21 = ema(closes.slice(0, -1), 21);
+
+    var signal = 'WAIT';
+    if (prev9 <= prev21 && ema9 > ema21) signal = 'BUY';
+    else if (prev9 >= prev21 && ema9 < ema21) signal = 'SELL';
+
+    return {
+      ema9: ema9,
+      ema21: ema21,
+      trend: ema9 > ema21 ? 'صاعد (Bullish)' : 'هابط (Bearish)',
+      signal: signal
+    };
+  }
+
+  async function refreshMarketData() {
+    if (!state.serverUrl) {
+      setConnectionStatus(false, 'يرجى ضبط رابط سيرفر Vercel في الإعدادات.');
+      return;
+    }
+    if (!state.adminToken) {
+      setConnectionStatus(false, 'يرجى إدخال ADMIN_TOKEN في تبويب الإعدادات لتفعيل جلب الأسعار.');
       return;
     }
 
-    var twelveSym = getTwelveSymbol();
-    var priceRes = await dataClient.fetchPrice(twelveSym);
-
-    if (priceRes.ok) {
-      state.dataAvailable = true;
-      state.dataStale = false;
-      state.lastPrice = priceRes.price;
-      state.lastUpdateIso = priceRes.lastUpdateIso;
-      state.priceSource = priceRes.source || 'Vercel / Twelve Data';
-      state.connectionError = '';
-    } else {
-      state.dataAvailable = false;
-      state.dataStale = true;
-      state.connectionError = priceRes.messageAr || 'تعذر جلب السعر';
+    var priceRes = await dataClient.fetchPrice(state.symbol);
+    if (!priceRes.ok) {
+      setConnectionStatus(false, priceRes.messageAr);
+      return;
     }
 
-    var tsRes = await dataClient.fetchTimeSeries(twelveSym, '15min', 120);
+    state.lastPrice = priceRes.price;
+    setConnectionStatus(true, 'متصل بنجاح');
+
+    var decimals = state.symbol.indexOf('JPY') !== -1 ? 3 :
+      (state.symbol.indexOf('EUR') !== -1 || state.symbol.indexOf('GBP') !== -1 ? 5 : 2);
+
+    if (el('kpiMarket')) el('kpiMarket').textContent = state.symbol;
+    if (el('kpiPrice')) el('kpiPrice').textContent = state.lastPrice.toFixed(decimals);
+    if (el('kpiLastUpdate')) el('kpiLastUpdate').textContent = 'آخر تحديث: ' + new Date().toLocaleTimeString();
+
+    var tsRes = await dataClient.fetchTimeSeries(state.symbol, '15min', 120);
     if (tsRes.ok && Array.isArray(tsRes.candles)) {
-      state.candlesByTf['15m'] = tsRes.candles;
-      if (analysis && typeof analysis.analyzeMultiTimeframe === 'function') {
-        state.lastAnalysis = analysis.analyzeMultiTimeframe(state.candlesByTf);
-      }
-      if (chartMod && typeof chartMod.renderCandles === 'function') {
-        var canvas = el('priceChartCanvas') || el('mainChart');
-        if (canvas) chartMod.renderCandles(canvas, tsRes.candles);
-      }
-    }
+      state.candles = tsRes.candles;
+      drawSimpleChart(el('priceChart'), state.candles);
 
-    renderAll();
-  }
-
-  function startLivePolling() {
-    if (state.priceTimer) clearInterval(state.priceTimer);
-    syncMarketData();
-    state.priceTimer = setInterval(syncMarketData, state.refreshSec * 1000);
-  }
-
-  async function runAutoBotTick() {
-    if (!state.backendUrl) return;
-    var res = await dataClient.request('/api/auto-trade/tick', { method: 'POST' });
-
-    if (!res.ok) {
-      addAudit('AUTO_ERR', res.messageAr || 'تعذر الاتصال بمحرك التداول الآلي على السيرفر.');
-      return;
-    }
-
-    var data = res.data;
-    if (data && data.ok) {
-      if (data.state && Array.isArray(data.state.logs)) {
-        var logsBox = el('autoBotLogsBox');
-        if (logsBox) logsBox.textContent = data.state.logs.join('\n') || 'لا توجد سجلات بعد.';
-      }
-      if (data.signal === 'BUY' || data.signal === 'SELL') {
-        var targets = Array.isArray(data.executed_on) ? data.executed_on : [];
-        addAudit('AUTO_SIGNAL', 'إشارة آلية ' + data.signal + ' على ' + data.symbol + ' @ ' + data.price);
-
-        if (targets.indexOf('DEMO') !== -1 && state.dataAvailable && account) {
-          var inst = markets ? markets.getInstrument(state.selectedSymbol) : null;
-          var slDist = data.price * 0.003;
-          var sl = data.signal === 'BUY' ? data.price - slDist : data.price + slDist;
-          var tp = data.signal === 'BUY' ? data.price + slDist * 2 : data.price - slDist * 2;
-          account.openPaperTrade({
-            dataAvailable: true,
-            dataStale: false,
-            symbol: state.selectedSymbol,
-            side: data.signal,
-            entryPrice: data.price,
-            lots: 0.01,
-            contractSize: inst ? inst.contractSize : 100,
-            stopLoss: sl,
-            takeProfit: tp
-          });
+      var ind = computeIndicators(state.candles);
+      if (ind) {
+        if (el('kpiTrend')) el('kpiTrend').textContent = ind.trend;
+        if (el('kpiMtfSummary')) el('kpiMtfSummary').textContent = 'EMA9: ' + ind.ema9.toFixed(decimals) + ' | EMA21: ' + ind.ema21.toFixed(decimals);
+        if (el('kpiSignal')) {
+          el('kpiSignal').textContent = ind.signal;
+          el('kpiSignal').style.color = ind.signal === 'BUY' ? '#10b981' : (ind.signal === 'SELL' ? '#ef4444' : '#f59e0b');
+        }
+        if (el('analysisSummaryBox')) {
+          el('analysisSummaryBox').textContent =
+            'الرمز: ' + state.symbol + ' | الاتجاه: ' + ind.trend +
+            ' | EMA 9: ' + ind.ema9.toFixed(decimals) +
+            ' | EMA 21: ' + ind.ema21.toFixed(decimals) +
+            ' | الإشارة: ' + ind.signal;
         }
       }
-      renderDashboard();
     }
   }
 
-  function bindAutoBotControls() {
-    var startBtn = el('startAutoBotBtn');
-    var stopBtn = el('stopAutoBotBtn');
-    var tickBtn = el('tickNowBtn');
+  async function runBotTick() {
+    var res = await dataClient.authorizedRequest('/api/auto-trade/tick', { method: 'POST' });
+    var statusBox = el('autoBotStatusBox');
+    var logsBox = el('autoBotLogsBox');
+
+    if (!res.ok) {
+      if (statusBox) statusBox.textContent = 'خطأ: ' + res.messageAr;
+      return;
+    }
+    var d = res.data;
+    if (d && d.state && Array.isArray(d.state.logs) && logsBox) {
+      logsBox.textContent = d.state.logs.join('\n') || 'لا توجد سجلات بعد.';
+    }
+    if (statusBox) {
+      statusBox.textContent = 'آخر فحص: ' + d.symbol + ' @ ' + d.price + ' | الإشارة: ' + d.signal;
+    }
+  }
+
+  function bindEvents() {
+    // التنقل بين التبويبات
+    document.querySelectorAll('.nav-btn[data-tab]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var tab = btn.getAttribute('data-tab');
+        document.querySelectorAll('.nav-btn').forEach(function (b) { b.classList.remove('active'); });
+        document.querySelectorAll('.tab-panel').forEach(function (p) { p.classList.remove('active'); });
+        btn.classList.add('active');
+        var target = el('tab-' + tab);
+        if (target) target.classList.add('active');
+      });
+    });
+
+    // تغيير السوق
+    var symSel = el('symbolSelect');
+    if (symSel) {
+      symSel.addEventListener('change', function () {
+        state.symbol = symSel.value;
+        refreshMarketData();
+      });
+    }
+
+    // أزرار أوضاع التداول (DEMO / DUAL / LIVE)
+    var demoBtn = el('modeDemoBtn');
+    var dualBtn = el('modeDualBtn');
+    var liveBtn = el('modeLiveBtn');
+    var badge = el('activeModeBadge');
+    var liveCell = el('serviceLive');
+
+    function setMode(m) {
+      state.mode = m;
+      if (badge) {
+        badge.textContent = m === 'DEMO' ? 'الوضع الحالي: DEMO (آمن)' :
+          (m === 'DUAL' ? 'الوضع الحالي: DUAL (تجريبي + حقيقي)' : 'الوضع الحالي: LIVE (حقيقي)');
+      }
+      if (liveCell) liveCell.textContent = m === 'DEMO' ? 'مغلق (DEMO)' : 'مفعل (' + m + ')';
+    }
+
+    if (demoBtn) demoBtn.addEventListener('click', function () { setMode('DEMO'); });
+    if (dualBtn) dualBtn.addEventListener('click', function () {
+      if (!state.liveUnlocked) { el('liveConfirmModal').style.display = 'flex'; return; }
+      setMode('DUAL');
+    });
+    if (liveBtn) liveBtn.addEventListener('click', function () {
+      if (!state.liveUnlocked) { el('liveConfirmModal').style.display = 'flex'; return; }
+      setMode('LIVE');
+    });
+
+    // نافذة تأكيد LIVE
+    if (el('confirmLiveModalBtn')) {
+      el('confirmLiveModalBtn').addEventListener('click', function () {
+        var ack = el('chkRiskAck') && el('chkRiskAck').checked;
+        var phrase = (el('livePhraseInput') && el('livePhraseInput').value || '').trim().toUpperCase();
+        if (!ack || phrase !== 'LIVE') {
+          if (el('liveModalError')) el('liveModalError').textContent = 'يجب الموافقة على المخاطر وكتابة كلمة LIVE بدقة.';
+          return;
+        }
+        state.liveUnlocked = true;
+        el('liveConfirmModal').style.display = 'none';
+        setMode('LIVE');
+      });
+    }
+    if (el('cancelLiveModalBtn')) {
+      el('cancelLiveModalBtn').addEventListener('click', function () {
+        el('liveConfirmModal').style.display = 'none';
+      });
+    }
+
+    // أزرار البوت الآلي
+    if (el('startAutoBotBtn')) {
+      el('startAutoBotBtn').addEventListener('click', async function () {
+        var botMode = el('autoBotModeSelect') ? el('autoBotModeSelect').value : 'DEMO_ONLY';
+        var botInterval = el('autoBotIntervalSelect') ? el('autoBotIntervalSelect').value : '15min';
+        var botRisk = parseFloat(el('autoBotRiskInput') ? el('autoBotRiskInput').value : '1.0') || 1.0;
+
+        if ((botMode === 'LIVE_ONLY' || botMode === 'DUAL') && !state.liveUnlocked) {
+          el('liveConfirmModal').style.display = 'flex';
+          return;
+        }
+
+        var cfgRes = await dataClient.authorizedRequest('/api/auto-trade/config', {
+          method: 'POST',
+          body: JSON.stringify({
+            enabled: true,
+            mode: botMode,
+            symbol: state.symbol,
+            interval: botInterval,
+            risk_percent: botRisk,
