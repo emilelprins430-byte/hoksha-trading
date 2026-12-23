@@ -1,190 +1,3 @@
-<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#070b14" />
-  <title>HOKSHA PRO v2</title>
-  <link rel="stylesheet" href="css/hoksha.css" />
-  <style>
-    .bottom-nav { bottom: 42px !important; }
-    body { padding-bottom: 115px !important; }
-  </style>
-</head>
-<body>
-  <header class="topbar">
-    <div class="logo">H</div>
-    <div class="brand">
-      <h1>HOKSHA PRO v2</h1>
-      <small data-i18n="version_sub">الإصدار 2.6.0 · التداول الآلي والمزدوج</small>
-    </div>
-    <div class="mode-buttons" role="group">
-      <button id="modeDemoBtn" class="mode-btn demo active" type="button">DEMO</button>
-      <button id="modeDualBtn" class="mode-btn" style="background:#2563eb;color:#fff;" type="button">DUAL</button>
-      <button id="modeLiveBtn" class="mode-btn live" type="button">LIVE</button>
-    </div>
-    <div id="connectionPill" class="status-pill">
-      <i></i>
-      <span id="connectionText">جاري الاتصال...</span>
-    </div>
-  </header>
-
-  <nav class="bottom-nav">
-    <button class="nav-btn active" data-tab="dashboard" data-i18n="nav_dashboard">لوحة التحكم</button>
-    <button class="nav-btn" data-tab="autobot" data-i18n="nav_autobot">التداول الآلي</button>
-    <button class="nav-btn" data-tab="mt5" data-i18n="nav_mt5">منصة MT5</button>
-    <button class="nav-btn" data-tab="analysis" data-i18n="nav_analysis">التحليل</button>
-    <button class="nav-btn" data-tab="risk" data-i18n="nav_risk">المخاطر</button>
-    <button class="nav-btn" data-tab="settings" data-i18n="nav_settings">الإعدادات</button>
-  </nav>
-
-  <div id="dataAlertBanner" class="alert-banner">جاري الاتصال بخادم الأسعار...</div>
-
-  <div class="mode-strip">
-    <span id="activeModeBadge" class="badge green">الوضع الحالي: DEMO (آمن)</span>
-    <label for="symbolSelect" style="margin-inline-start:auto;" data-i18n="market_label">السوق:</label>
-    <select id="symbolSelect">
-      <option value="XAU/USD">XAU/USD — الذهب / الدولار</option>
-      <option value="EUR/USD">EUR/USD — اليورو / الدولار</option>
-      <option value="GBP/USD">GBP/USD — الباوند / الدولار</option>
-      <option value="USD/JPY">USD/JPY — الدولار / الين</option>
-      <option value="BTC/USD">BTC/USD — البيتكوين</option>
-    </select>
-  </div>
-
-  <main>
-    <section id="tab-dashboard" class="tab-panel active">
-      <div class="grid">
-        <div class="card">
-          <div class="kpi-label" data-i18n="kpi_market">السوق المختار</div>
-          <div id="kpiMarket" class="kpi-value">XAU/USD</div>
-          <div id="kpiMarketName" class="kpi-sub">الذهب / الدولار الأمريكي</div>
-        </div>
-        <div class="card">
-          <div class="kpi-label" data-i18n="kpi_price">السعر المباشر</div>
-          <div id="kpiPrice" class="kpi-value">—</div>
-          <div id="kpiLastUpdate" class="kpi-sub">بانتظار التحديث...</div>
-        </div>
-        <div class="card">
-          <div class="kpi-label" data-i18n="kpi_trend">اتجاه السوق</div>
-          <div id="kpiTrend" class="kpi-value">قيد التحليل</div>
-          <div id="kpiMtfSummary" class="kpi-sub">EMA 9 / EMA 21</div>
-        </div>
-        <div class="card">
-          <div class="kpi-label" data-i18n="kpi_signal">إشارة التداول</div>
-          <div id="kpiSignal" class="kpi-value" style="color:var(--orange);">WAIT</div>
-          <div id="kpiStrength" class="kpi-sub">—</div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2 data-i18n="chart_title">الرسم البياني اللحظي (15m)</h2>
-        <canvas id="priceChart" width="600" height="230"></canvas>
-      </div>
-
-      <div class="grid-2">
-        <div class="card">
-          <h2 data-i18n="paper_title">المحفظة التجريبية (DEMO)</h2>
-          <div id="kpiPaperBalance" class="kpi-value">10000.00 USD</div>
-          <div id="kpiPaperSub" class="kpi-sub">جاهز للتنفيذ الآلي واليدوي</div>
-        </div>
-        <div class="card">
-          <h2 data-i18n="services_title">حالة السيرفر والبوت</h2>
-          <div class="table-wrap">
-            <table>
-              <tbody>
-                <tr><td>سيرفر Vercel</td><td id="serviceBackend">جاري الفحص...</td></tr>
-                <tr><td>التداول الحقيقي</td><td id="serviceLive">مغلق (DEMO)</td></tr>
-                <tr><td>البوت الآلي</td><td id="serviceAutoBot">متوقف</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="tab-autobot" class="tab-panel">
-      <div class="card">
-        <h2 data-i18n="autobot_title">محرك التداول الآلي المزدوج (DEMO + LIVE)</h2>
-        <div class="form-grid">
-          <label class="field">وضع التشغيل الآلي
-            <select id="autoBotModeSelect">
-              <option value="DEMO_ONLY">تجريبي فقط (DEMO ONLY)</option>
-              <option value="DUAL">متوازي معاً (DEMO + LIVE DUAL)</option>
-              <option value="LIVE_ONLY">حقيقي فقط (LIVE ONLY)</option>
-            </select>
-          </label>
-          <label class="field">الإطار الزمني
-            <select id="autoBotIntervalSelect">
-              <option value="5min">5 دقائق</option>
-              <option value="15min" selected>15 دقيقة</option>
-              <option value="1h">1 ساعة</option>
-            </select>
-          </label>
-          <label class="field">المخاطرة (%)
-            <input id="autoBotRiskInput" type="number" value="1.0" step="0.1" />
-          </label>
-        </div>
-        <div class="btn-row">
-          <button id="startAutoBotBtn" class="btn demo" type="button">تشغيل التداول الآلي</button>
-          <button id="stopAutoBotBtn" class="btn danger" type="button">إيقاف طارئ (KILL SWITCH)</button>
-          <button id="tickNowBtn" class="btn secondary" type="button">فحص إشارة فوري</button>
-        </div>
-        <div id="autoBotStatusBox" style="margin-top:10px;"></div>
-      </div>
-      <div class="card" style="margin-top:12px;">
-        <h2>سجل عمليات البوت</h2>
-        <div id="autoBotLogsBox" class="kpi-sub" style="white-space:pre-line;">لا توجد سجلات بعد.</div>
-      </div>
-    </section>
-
-    <section id="tab-mt5" class="tab-panel">
-      <div class="card">
-        <h2>تنفيذ الصفقات السريع (يدوي)</h2>
-        <div class="form-grid">
-          <label class="field">الاتجاه
-            <select id="mt5Side">
-              <option value="BUY">BUY (شراء)</option>
-              <option value="SELL">SELL (بيع)</option>
-            </select>
-          </label>
-          <label class="field">الحجم (Lot)
-            <input id="mt5Lots" type="number" value="0.01" step="0.01" />
-          </label>
-          <label class="field">وقف الخسارة (SL)
-            <input id="mt5Sl" type="number" step="any" />
-          </label>
-          <label class="field">جني الأرباح (TP)
-            <input id="mt5Tp" type="number" step="any" />
-          </label>
-        </div>
-        <div class="btn-row">
-          <button id="mt5ExecDemoBtn" class="btn demo" type="button">تنفيذ صفقة تجريبية</button>
-        </div>
-        <div id="mt5Output" style="margin-top:10px;"></div>
-      </div>
-    </section>
-
-    <section id="tab-analysis" class="tab-panel">
-      <div class="card">
-        <h2>ملخص المؤشرات الفنية (15m)</h2>
-        <div id="analysisSummaryBox" class="kpi-sub">بانتظار جلب الشموع...</div>
-      </div>
-    </section>
-
-    <section id="tab-risk" class="tab-panel">
-      <div class="card">
-        <h2>حاسبة حجم الصفقة</h2>
-        <div class="form-grid">
-          <label class="field">الرصيد ($)<input id="riskBalance" type="number" value="10000" /></label>
-          <label class="field">المخاطرة (%)<input id="riskPct" type="number" value="1" /></label>
-          <label class="field">نقاط الوقف (Pips)<input id="riskPips" type="number" value="30" /></label>
-        </div>
-        <div class="btn-row"><button id="calcRiskBtn" class="btn" type="button">احسب اللوت</button></div>
-        <div id="riskOutput" style="margin-top:10px;"></div>
-      </div>
-    </section>
-
     <section id="tab-settings" class="tab-panel">
       <div class="card">
         <h2 data-i18n="settings_lang_title">اللغة والإعدادات</h2>
@@ -198,12 +11,16 @@
             </select>
           </label>
           <label class="field">رابط سيرفر Vercel
-            <input id="backendUrlInput" type="url" value="" />
+            <input id="backendUrlInput" type="url" dir="ltr" placeholder="https://vercel.app" />
+          </label>
+          <label class="field">رمز الحماية السري (ADMIN_TOKEN)
+            <input id="adminTokenInput" type="password" dir="ltr" placeholder="أدخل قيمة ADMIN_TOKEN المضبوطة في Vercel" />
           </label>
         </div>
         <div class="btn-row">
           <button id="applyBackendBtn" class="btn" type="button">حفظ وتحديث الاتصال</button>
         </div>
+        <div id="settingsStatusMsg" class="kpi-sub" style="margin-top:8px;"></div>
       </div>
     </section>
   </main>
@@ -224,9 +41,14 @@
     </div>
   </div>
 
-  <script>
-    (function () {
-      var DEFAULT_URL = 'https://' + 'hoksha-server0-e235' + '.vercel.app';
-      var SERVER_URL = DEFAULT_URL;
-      try {
-        var saved = localStorage.getItem('hoksha_url_v3');
+  <!-- استدعاء وحدات التطبيق بالترتيب الصحيح -->
+  <script src="js/markets.js"></script>
+  <script src="js/analysis.js"></script>
+  <script src="js/risk.js"></script>
+  <script src="js/paper.js"></script>
+  <script src="js/data-provider.js"></script>
+  <script src="js/news.js"></script>
+  <script src="js/chart.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
