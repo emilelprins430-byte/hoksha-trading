@@ -1,240 +1,126 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
-  } else {
-    root.HokshaDataProvider = factory();
-  }
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.HokshaDataProvider = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  /**
-   * Twelve Data REST Data Provider with Bearer Token Authentication.
-   * Security policy:
-   *  - NEVER persists third-party API keys (Twelve Data / OpenAI) in browser storage.
-   *  - NEVER logs tokens or API keys.
-   *  - Connects to the secure server-side backend proxy (Vercel / Flask) using ADMIN_TOKEN.
-   */
-
-  function parseTwelveDataTimeSeries(payload) {
-    if (!payload || typeof payload !== 'object') {
-      return { ok: false, error: 'INVALID_PAYLOAD', messageAr: 'استجابة فارغة أو غير صالحة من مزود الأسعار' };
+  function parseTimestamp(value) {
+    if (typeof value === 'number' || (typeof value === 'string' && /^\d{10,13}$/.test(value.trim()))) {
+      var numeric = Number(value);
+      return numeric < 100000000000 ? numeric * 1000 : numeric;
     }
-    if (payload.status === 'error' || payload.code) {
-      const code = Number(payload.code) || 0;
-      if (code === 429) {
-        return { ok: false, error: 'RATE_LIMITED', messageAr: 'تم تجاوز حد طلبات Twelve Data (HTTP 429) — انتظر ثم أعد المحاولة' };
-      }
-      return {
-        ok: false,
-        error: 'PROVIDER_ERROR',
-        messageAr: `خطأ من مزود البيانات (${code || 'error'}): ${payload.message || 'غير محدد'}`
-      };
-    }
-    if (!Array.isArray(payload.values) || payload.values.length === 0) {
-      return { ok: false, error: 'EMPTY_VALUES', messageAr: 'لم يرجع المزود شموعاً لهذا الرمز أو الإطار الزمني' };
-    }
-
-    // Twelve Data returns newest-first; sort oldest-first for indicator math
-    const candles = payload.values
-      .map((v) => ({
-        time: v.datetime,
-        open: Number(v.open),
-        high: Number(v.high),
-        low: Number(v.low),
-        close: Number(v.close),
-        volume: v.volume !== undefined ? Number(v.volume) : 0
-      }))
-      .filter((c) => Number.isFinite(c.open) && Number.isFinite(c.high) && Number.isFinite(c.low) && Number.isFinite(c.close))
-      .reverse();
-
-    return {
-      ok: true,
-      source: 'Twelve Data',
-      symbol: payload.meta && payload.meta.symbol ? payload.meta.symbol : null,
-      interval: payload.meta && payload.meta.interval ? payload.meta.interval : null,
-      candles,
-      lastUpdateIso: new Date().toISOString()
-    };
+    var raw = String(value || '').trim();
+    if (!raw) return NaN;
+    var normalized = raw.replace(' ', 'T');
+    if (!/(Z|[+\-]\d{2}:?\d{2})$/i.test(normalized)) normalized += 'Z';
+    return Date.parse(normalized);
   }
-
+  function parseError(payload) {
+    var code = Number(payload && payload.code) || 0;
+    if (code === 429) return { ok: false, error: 'RATE_LIMITED', messageAr: 'تم تجاوز حد طلبات مزود الأسعار (429).' };
+    return { ok: false, error: 'PROVIDER_ERROR', messageAr: String((payload && payload.message) || 'استجابة غير صالحة من مزود البيانات.') };
+  }
   function parseTwelveDataPrice(payload) {
-    if (!payload || typeof payload !== 'object') {
-      return { ok: false, error: 'INVALID_PAYLOAD', messageAr: 'استجابة سعر غير صالحة' };
-    }
-    if (payload.status === 'error' || payload.code) {
-      const code = Number(payload.code) || 0;
-      if (code === 429) {
-        return { ok: false, error: 'RATE_LIMITED', messageAr: 'تم تجاوز حد طلبات Twelve Data (HTTP 429)' };
-      }
-      return { ok: false, error: 'PROVIDER_ERROR', messageAr: payload.message || 'خطأ من Twelve Data' };
-    }
-    const price = Number(payload.price);
-    if (!Number.isFinite(price) || price <= 0) {
-      return { ok: false, error: 'INVALID_PRICE', messageAr: 'لم يتضمن الرد سعراً رقمياً صالحاً' };
-    }
+    if (!payload || typeof payload !== 'object') return { ok: false, error: 'INVALID_PAYLOAD', messageAr: 'استجابة السعر غير صالحة.' };
+    if (payload.status === 'error' || payload.code) return parseError(payload);
+    var price = Number(payload.price);
+    if (!Number.isFinite(price) || price <= 0) return { ok: false, error: 'INVALID_PRICE', messageAr: 'لم يرجع مزود البيانات سعراً صالحاً.' };
+    var timestamp = payload.timestamp || payload.datetime || payload.last_update;
+    var parsed = timestamp ? parseTimestamp(timestamp) : NaN;
     return {
-      ok: true,
-      source: 'Twelve Data REST',
-      price,
-      lastUpdateIso: new Date().toISOString()
+      ok: true, source: 'Twelve Data', price: price,
+      providerTimestamp: Number.isFinite(parsed) ? new Date(parsed).toISOString() : null,
+      receivedAt: new Date().toISOString()
     };
   }
-
-  function isDataStale(lastUpdateIso, staleAfterMs, nowMs) {
-    if (!lastUpdateIso) return true;
-    const t = Date.parse(lastUpdateIso);
-    if (!Number.isFinite(t)) return true;
-    const now = typeof nowMs === 'number' ? nowMs : Date.now();
-    const maxAge = typeof staleAfterMs === 'number' ? staleAfterMs : 120000;
-    return now - t > maxAge;
-  }
-
-  function createClient(config) {
-    const cfg = config || {};
-    let backendBaseUrl = typeof cfg.backendBaseUrl === 'string' ? cfg.backendBaseUrl.trim().replace(/\/+$/, '') : '';
-    let adminToken = typeof cfg.adminToken === 'string' ? cfg.adminToken.trim() : '';
-    let ws = null;
-    let status = 'DISCONNECTED';
-
-    function setBackendUrl(url) {
-      backendBaseUrl = typeof url === 'string' ? url.trim().replace(/\/+$/, '') : '';
-    }
-
-    function setAdminToken(token) {
-      adminToken = typeof token === 'string' ? token.trim() : '';
-    }
-
-    function buildHeaders(extraHeaders) {
-      const headers = Object.assign({ Accept: 'application/json' }, extraHeaders || {});
-      if (adminToken) {
-        headers['Authorization'] = `Bearer ${adminToken}`;
-      }
-      return headers;
-    }
-
-    function getBackendStatus() {
+  function parseTwelveDataTimeSeries(payload) {
+    if (!payload || typeof payload !== 'object') return { ok: false, error: 'INVALID_PAYLOAD', messageAr: 'استجابة الشموع غير صالحة.' };
+    if (payload.status === 'error' || payload.code) return parseError(payload);
+    if (!Array.isArray(payload.values) || payload.values.length === 0) return { ok: false, error: 'EMPTY_VALUES', messageAr: 'لا توجد شموع متاحة لهذا الرمز والإطار الزمني.' };
+    var candles = payload.values.map(function (v) {
       return {
-        configured: Boolean(backendBaseUrl),
-        authenticated: Boolean(adminToken),
-        serverSideProtectionActive: Boolean(backendBaseUrl && adminToken),
-        noteAr: !backendBaseUrl
-          ? 'لا يوجد Backend فعلي متصل — حماية المفاتيح الخادمية غير مفعلة حالياً'
-          : !adminToken
-            ? 'تم ضبط الخادم الوسيط ولكن ينقص إدخال ADMIN_TOKEN للمصادقة'
-            : 'تم ضبط الخادم الوسيط وتفعيل المصادقة الآمنة بنجاح'
+        time: String(v.datetime || ''), timestampMs: parseTimestamp(v.datetime), open: Number(v.open), high: Number(v.high),
+        low: Number(v.low), close: Number(v.close), volume: v.volume == null ? 0 : Number(v.volume)
       };
-    }
-
-    async function authorizedRequest(path, options) {
-      if (!backendBaseUrl) {
-        return { ok: false, error: 'NO_BACKEND', messageAr: 'لا يوجد Backend Proxy مضبوط' };
-      }
-      const opts = options || {};
-      const headers = buildHeaders(Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {}));
-      try {
-        const res = await fetch(`${backendBaseUrl}${path}`, Object.assign({}, opts, { headers }));
-        if (res.status === 401) {
-          return { ok: false, error: 'UNAUTHORIZED', messageAr: 'رمز الحماية (ADMIN_TOKEN) غير صحيح أو مفقود (HTTP 401)' };
-        }
-        const json = await res.json().catch(() => null);
-        if (!res.ok) {
-          return {
-            ok: false,
-            error: (json && json.error) || 'HTTP_ERROR',
-            messageAr: (json && json.message) || `خطأ من الخادم (HTTP ${res.status})`
-          };
-        }
-        return { ok: true, data: json };
-      } catch (_err) {
-        return { ok: false, error: 'NETWORK_ERROR', messageAr: 'تعذر الوصول إلى الخادم الوسيط على Vercel' };
-      }
-    }
-
-    async function fetchTimeSeries(symbol, interval, outputSize) {
-      if (!backendBaseUrl) {
-        return {
-          ok: false,
-          error: 'NO_BACKEND',
-          messageAr: 'لا يوجد Backend Proxy مضبوط لجلب بيانات Twelve Data بأمان بدون كشف المفتاح'
-        };
-      }
-      const url = `${backendBaseUrl}/api/twelvedata/time_series?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&outputsize=${encodeURIComponent(outputSize || 120)}`;
-      try {
-        const res = await fetch(url, { method: 'GET', headers: buildHeaders() });
-        if (res.status === 401) {
-          return { ok: false, error: 'UNAUTHORIZED', messageAr: 'رفض الخادم طلب الشموع (HTTP 401) — تأكد من ADMIN_TOKEN في الإعدادات' };
-        }
-        if (res.status === 429) {
-          return { ok: false, error: 'RATE_LIMITED', messageAr: 'تجاوز حد طلبات Twelve Data (429)' };
-        }
-        if (!res.ok) {
-          return { ok: false, error: 'HTTP_ERROR', messageAr: `تعذر جلب الشموع (HTTP ${res.status})` };
-        }
-        const json = await res.json();
-        status = 'CONNECTED';
-        return parseTwelveDataTimeSeries(json);
-      } catch (_err) {
-        status = 'DISCONNECTED';
-        return { ok: false, error: 'NETWORK_ERROR', messageAr: 'انقطع الاتصال بالشبكة أو تعذر الوصول إلى الخادم الوسيط' };
-      }
-    }
-
-    async function fetchPrice(symbol) {
-      if (!backendBaseUrl) {
-        return {
-          ok: false,
-          error: 'NO_BACKEND',
-          messageAr: 'لا يوجد Backend Proxy مضبوط لجلب السعر الفعلي'
-        };
-      }
-      const url = `${backendBaseUrl}/api/twelvedata/price?symbol=${encodeURIComponent(symbol)}`;
-      try {
-        const res = await fetch(url, { method: 'GET', headers: buildHeaders() });
-        if (res.status === 401) {
-          return { ok: false, error: 'UNAUTHORIZED', messageAr: 'رفض الخادم طلب السعر (HTTP 401) — تأكد من ADMIN_TOKEN في الإعدادات' };
-        }
-        if (res.status === 429) {
-          return { ok: false, error: 'RATE_LIMITED', messageAr: 'تجاوز حد طلبات Twelve Data (429)' };
-        }
-        if (!res.ok) {
-          return { ok: false, error: 'HTTP_ERROR', messageAr: `تعذر جلب السعر (HTTP ${res.status})` };
-        }
-        const json = await res.json();
-        status = 'CONNECTED';
-        return parseTwelveDataPrice(json);
-      } catch (_err) {
-        status = 'DISCONNECTED';
-        return { ok: false, error: 'NETWORK_ERROR', messageAr: 'فشل الاتصال بخدمة الأسعار' };
-      }
-    }
-
-    function stopStream() {
-      if (ws) {
-        try { ws.close(); } catch (_) {}
-        ws = null;
-      }
-      status = 'DISCONNECTED';
-    }
-
+    }).filter(function (c) {
+      return c.time && Number.isFinite(c.timestampMs) && Number.isFinite(c.open) && Number.isFinite(c.high) &&
+        Number.isFinite(c.low) && Number.isFinite(c.close) && c.open > 0 && c.close > 0 && c.high >= c.low &&
+        c.high >= Math.max(c.open, c.close) && c.low <= Math.min(c.open, c.close);
+    });
+    candles.sort(function (a, b) { return a.timestampMs - b.timestampMs; });
+    if (!candles.length) return { ok: false, error: 'INVALID_CANDLES', messageAr: 'كل الشموع المستلمة غير صالحة.' };
+    var lastTime = candles[candles.length - 1].timestampMs;
     return {
-      setBackendUrl,
-      setAdminToken,
-      authorizedRequest,
-      getBackendStatus,
-      fetchPrice,
-      fetchTimeSeries,
-      stopStream,
-      getStatus: () => status,
-      parseTwelveDataPrice,
-      parseTwelveDataTimeSeries,
-      isDataStale
+      ok: true, source: 'Twelve Data', symbol: payload.meta && payload.meta.symbol ? payload.meta.symbol : null,
+      interval: payload.meta && payload.meta.interval ? payload.meta.interval : null,
+      candles: candles, lastUpdateIso: new Date(lastTime).toISOString(),
+      receivedAt: new Date().toISOString()
     };
   }
-
-  return {
-    createClient,
-    parseTwelveDataPrice,
-    parseTwelveDataTimeSeries,
-    isDataStale
-  };
+  function isDataStale(lastUpdateIso, staleAfterMs, nowMs) {
+    var timestamp = parseTimestamp(lastUpdateIso || '');
+    if (!Number.isFinite(timestamp)) return true;
+    var now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    var maxAge = Number.isFinite(staleAfterMs) ? staleAfterMs : 120000;
+    var age = now - timestamp;
+    return age < -60000 || age > maxAge;
+  }
+  function createClient(config) {
+    var cfg = config || {};
+    var backendBaseUrl = String(cfg.backendBaseUrl || '').trim().replace(/\/+$/, '');
+    var appToken = String(cfg.adminToken || '').trim();
+    var status = 'DISCONNECTED';
+    function validBase() {
+      try { return new URL(backendBaseUrl).protocol === 'https:'; } catch (_) { return false; }
+    }
+    function setBackendUrl(value) { backendBaseUrl = String(value || '').trim().replace(/\/+$/, ''); }
+    function setAdminToken(value) { appToken = String(value || '').trim(); }
+    function headers(extra) {
+      var h = Object.assign({ Accept: 'application/json' }, extra || {});
+      if (appToken) h.Authorization = 'Bearer ' + appToken;
+      return h;
+    }
+    async function request(path, options) {
+      if (!validBase()) return { ok: false, error: 'NO_BACKEND', messageAr: 'رابط Backend مفقود أو ليس HTTPS.' };
+      var opts = options || {};
+      try {
+        var response = await fetch(backendBaseUrl + path, Object.assign({}, opts, { headers: headers(opts.headers || {}) }));
+        var json = await response.json().catch(function () { return null; });
+        if (response.status === 401 || response.status === 403) return { ok: false, error: 'UNAUTHORIZED', messageAr: 'رفض الخادم رمز وصول التطبيق.' };
+        if (!response.ok) return { ok: false, error: (json && json.error) || 'HTTP_ERROR', messageAr: (json && (json.messageAr || json.message)) || ('خطأ HTTP ' + response.status) };
+        status = 'CONNECTED';
+        return { ok: true, data: json };
+      } catch (_) {
+        status = 'DISCONNECTED';
+        return { ok: false, error: 'NETWORK_ERROR', messageAr: 'تعذر الوصول إلى Backend. تحقق من HTTPS وCORS والشبكة.' };
+      }
+    }
+    async function getJson(path) { return request(path, { method: 'GET' }); }
+    async function fetchPrice(symbol) {
+      var result = await getJson('/api/twelvedata/price?symbol=' + encodeURIComponent(symbol));
+      if (!result.ok) return result;
+      var parsed = parseTwelveDataPrice(result.data);
+      if (parsed.ok) status = 'CONNECTED';
+      return parsed;
+    }
+    async function fetchTimeSeries(symbol, interval, outputSize) {
+      var params = '?symbol=' + encodeURIComponent(symbol) + '&interval=' + encodeURIComponent(interval) + '&outputsize=' + encodeURIComponent(outputSize || 120);
+      var result = await getJson('/api/twelvedata/time_series' + params);
+      if (!result.ok) return result;
+      var parsed = parseTwelveDataTimeSeries(result.data);
+      if (parsed.ok) status = 'CONNECTED';
+      return parsed;
+    }
+    function stopStream() { status = 'DISCONNECTED'; }
+    return {
+      setBackendUrl: setBackendUrl, setAdminToken: setAdminToken,
+      request: request, authorizedRequest: request, getBackendStatus: function () {
+        return { configured: validBase(), authenticated: !!appToken, noteAr: !validBase() ? 'Backend HTTPS غير مضبوط.' : (!appToken ? 'رمز وصول التطبيق غير مضبوط.' : 'إعداد الاتصال مكتمل.') };
+      },
+      fetchPrice: fetchPrice, fetchTimeSeries: fetchTimeSeries, stopStream: stopStream,
+      getStatus: function () { return status; }, parseTwelveDataPrice: parseTwelveDataPrice,
+      parseTwelveDataTimeSeries: parseTwelveDataTimeSeries, isDataStale: isDataStale
+    };
+  }
+  return { createClient: createClient, parseTwelveDataPrice: parseTwelveDataPrice, parseTwelveDataTimeSeries: parseTwelveDataTimeSeries, isDataStale: isDataStale };
 });

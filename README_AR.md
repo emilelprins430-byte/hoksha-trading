@@ -1,56 +1,60 @@
-# HOKSHA PRO v2 — الإصدار 1.8.0 (المصدر المدمج)
+# HOKSHA PRO v2 — إصدار الإصلاح 1.8.2
 
-مشروع تطبيق Android مالي عربي `RTL` مدمج انطلاقاً من الملفين المرفقين:
-- **`HOKSHA-v1_7_1-pro-ui.apk`**: مرجع البنية البرمجية (`com.hoksha.aitrader` / `com.hoksha.aitrader.mobile.debug`، AGP `8.7.3`، جسر `HokshaNative`).
-- **`HOKSHA_PRO_v2.apk`**: مرجع الهوية والتصميم المالي الداكن (`#0a0e17`، الذهبي `#f0b90b`، الأخضر `#0ecb81`، الأحمر `#f6465d`).
+## ما تم إصلاحه في حزمة الإصلاح
 
-> **ملاحظة شفافة:** ملف المصدر الأصلي `HOKSHA_AI_TRADER_v1_7_1_ANDROID_BUILD_READY(1).zip` لم يُرفق في المحادثة، لذا تم إعادة بناء مشروع Kotlin/Gradle نظيف ومتكامل يطابق الحزمة والبنية المستخلصة من الـ APKين المرفقين دون اختراع مفاتيح أو ملفات وهمية.
+- إعادة بناء `index.html` بمستند HTML كامل ومتكامل.
+- تصحيح أسماء وترتيب ملفات JavaScript لتطابق الملفات الفعلية داخل `assets/js`.
+- استبدال `app.js` المقطوع بواجهة مكتملة تربط التحليل متعدد الأطر والبيانات والرسم والحساب الورقي والأخبار وجسر MT5، مع زر تحليل OpenAI يرسل لقطة السوق إلى Backend دون وضع مفتاح API في الهاتف.
+- إضافة مسار `request` متوافق إلى Twelve Data data provider وتصحيح ترتيب الشموع والتحقق من صلاحيتها واستخدام توقيت آخر شمعة بدلاً من توقيت استقبالها.
+- جعل رمز التطبيق في الذاكرة خلال الجلسة فقط؛ مفاتيح Twelve Data وOpenAI لا تدخل APK.
+- توفير Backend FastAPI متوافق مع Vercel في `backend_proxy/vercel_app.py` مع مصادقة Bearer وحدود إدخال ومصادر محددة وCORS.
+- الإبقاء على نسخة خادم Python المستقل في `backend_proxy/server.py` لاستخدام VPS أو حاوية خاصة خلف HTTPS.
+- تصحيح حساب المخاطر: اتجاه الصفقة، تحويل عملة التسعير، خطوة اللوت، عدم رفع حجم اللوت تلقائياً، وعدم افتراض الهامش دون بيانات الوسيط.
+- إضافة تسليح LIVE من الخادم فقط، مرتبط بالحساب الحقيقي، ورمز خادمي لمرة واحدة صالح لمدة 60 ثانية.
+- فرض تطابق نوع الحساب المطلوب مع نوع الحساب الفعلي في MT5 قبل إرسال الأمر، والتحقق من حجم العقد ووقف الخسارة والهدف وفحص الوسيط قبل `order_send`.
+- إبقاء LIVE مغلقاً افتراضياً على الخادم، وإبقاء البوت الآلي في PAPER فقط.
+- إضافة فحوص Syntax واختبارات JavaScript وPython وتدقيق بنية المشروع قبل بناء APK.
 
-## الوضع الافتراضي والأمان
-- الوضع الافتراضي والمقفل: **`SIGNALS ONLY + PAPER TRADING`**
-- التداول الحقيقي معطّل نهائياً في الواجهة وJavaScript وKotlin وموصل MT5.
-- موصل `mt5_connector/hoksha_mt5_demo_bridge.py` معزول ومقفل على **`DEMO ONLY`**.
-- **لا توجد مفاتيح API داخل APK أو ZIP أو `localStorage` ولا تُطبع في السجلات.**
-- **تنبيه مهم:** لا يوجد Backend فعلي منشور افتراضياً مع الحزمة؛ لحماية مفاتيح Twelve Data وOpenAI على الخادم يجب تشغيل `backend_proxy/server.py` خلف HTTPS.
+## تطبيق الحزمة
 
-## محتويات المشروع
-- `app/src/main/java/com/hoksha/aitrader/`: كود Kotlin (`MainActivity.kt`, `BridgeRequestFactory.kt`).
-- `app/src/main/assets/`: الواجهة العربية `RTL` المتجاوبة للهواتف والأجهزة اللوحية ومحركات JS المستقلة:
-  - `js/market_registry.js`: دعم `XAU/USD` أولاً مع قابلية التوسع للفوركس والمؤشرات والأسهم.
-  - `js/analysis_engine.js`: `EMA 20/50`, `RSI 14`, `MACD`, `ATR`, `ADX`, `Bollinger Bands`, نماذج الشموع, `BOS/CHOCH`, `FVG`, `Liquidity Sweep`, تحليل `5m/15m/1h/4h`.
-  - `js/risk_manager.js`: حاسبة حجم الصفقة بدون قيمة Pip ثابتة وبدون افتراض رافعة أو هامش.
-  - `js/paper_trading.js`: محاكاة التداول التجريبي وحد الخسارة اليومي وقفل الأوامر الحقيقية.
-  - `js/data_provider.js`: تكامل Twelve Data عبر Backend Proxy مع معالجة HTTP 429 والبيانات المتأخرة.
-  - `js/news_module.js`: مصادر Federal Reserve وBLS وBEA وTreasury والأخبار الجيوسياسية مع فصل الخبر المؤكد عن التفسير التحليلي.
-- `backend_proxy/server.py`: خادم وسيط مرجعي آمن (Python stdlib) يقرأ المفاتيح من متغيرات البيئة فقط.
-- `mt5_connector/hoksha_mt5_demo_bridge.py`: موصل MT5 المعزول لوضع `DEMO ONLY`.
-- `tests/`: اختبارات JavaScript وPython وتدقيق البنية والأمان.
-- `.github/workflows/android-debug.yml`: سير عمل جاهز لبناء `HOKSHA_PRO_v2_v1_8_0_DEBUG.apk` عبر GitHub Actions.
+هذه الحزمة تحتوي على الملفات التي تحتاج إلى الاستبدال أو الإضافة فقط. فك ضغطها فوق جذر مستودع `hoksha-trading` مع الاحتفاظ ببقية ملفات المشروع، ثم شغّل `python apply_auxiliary_fixes.py` مرة واحدة لتطبيق تصحيح RSI وحد الخسارة العائمة داخل محرك التحليل والتداول الورقي، وراجع التغييرات قبل عمل Commit.
 
-## التشغيل والاختبار
+## إعداد Vercel
+
+1. اجعل جذر المشروع هو جذر المستودع الذي يحتوي على `pyproject.toml` و`vercel.json`.
+2. أضف المتغيرات التالية في Vercel Project Settings → Environment Variables:
+   - `HOKSHA_APP_TOKEN` — رمز تطبيق عشوائي طويل (راجع `backend_proxy/.env.example`).
+   - `TWELVE_DATA_API_KEY` — مفتاح Twelve Data.
+   - `OPENAI_API_KEY` — مفتاح OpenAI.
+   - `OPENAI_MODEL` — اختياري، افتراضياً `gpt-4.1-mini`.
+3. لا تضف أي مفتاح API إلى GitHub أو Android أو APK.
+4. انشر Preview أولاً واختبر `/health` وواجهات السعر والشموع قبل Production.
+5. أدخل رابط Backend ورمز `HOKSHA_APP_TOKEN` في إعدادات التطبيق. الرمز ليس مفتاح مزود البيانات.
+
+## إعداد جسر MT5
+
+- الجسر يعمل على Windows مع طرفية MetaTrader 5 وحزمة Python `MetaTrader5`.
+- انشر الجسر خلف HTTPS خاص، ولا تعرض منفذ HTTP الخام للعامة.
+- عيّن `HOKSHA_MT5_BRIDGE_TOKEN` في بيئة خادم الجسر.
+- ابدأ بـ `HOKSHA_MT5_ALLOW_LIVE=0`.
+- لتجربة LIVE لاحقاً، يلزم حساب REAL موثق، واختبارات مستقلة، ومراجعة مخاطر كاملة، ثم فتح بوابة LIVE يدوياً على خادم الجسر. لا يتم تخزين هذا المتغير في المستودع.
+- الحد الافتراضي للحجم 0.10 لوت، وحد LIVE الافتراضي 0.05 لوت، مع احترام حدود الوسيط الأدنى والأعلى وخطوة اللوت. حد المخاطرة الافتراضي لكل صفقة 1% والحد اليومي 3% مع تضمين الربح/الخسارة العائمة وسجل صفقات يوم UTC. غيّر هذه الحدود فقط بعد مراجعة مواصفات الحساب.
+- موافقة LIVE يصدرها الخادم مرة واحدة فقط وترتبط برقم الحساب وتنتهي بعد 60 ثانية.
+
+## الاختبارات
+
 ```bash
-# اختبارات JavaScript
+node --check app/src/main/assets/js/app.js
 node tests/run_js_tests.js
-
-# اختبارات Python وأمان MT5
-python3 tests/run_py_tests.py
-
-# تدقيق البنية والأمان
-python3 tests/audit_project.py
+python tests/run_py_tests.py
+python tests/audit_patch_bundle.py
+python tests/audit_project.py
+gradle assembleDebug
 ```
 
-## تشغيل الخادم الوسيط (اختياري لجلب أسعار Twelve Data بأمان)
-```bash
-export TWELVE_DATA_API_KEY="YOUR_KEY"
-export OPENAI_API_KEY="YOUR_KEY"
-python3 backend_proxy/server.py
-```
+## حدود الإصدار
 
-## بناء ملف Debug APK
-1. **عبر Android Studio**: افتح المجلد الجذري للمشروع، انتظر مزامنة Gradle، ثم اختر `Build > Build APK(s)`.
-2. **عبر سطر الأوامر (مع توفر Android SDK وGradle 8.9)**:
-   ```bash
-   gradle wrapper
-   ./gradlew :app:assembleDebug
-   ```
-3. **عبر GitHub Actions**: ارفع المشروع إلى مستودع GitHub وشغّل سير العمل `Build Android Debug APK`.
+- هذا الإصدار لا يدير مفتاح Twelve Data ولا OpenAI من الهاتف.
+- البوت الآلي يعمل في PAPER فقط. أوامر MT5 اليدوية تمر عبر تحقق الخادم.
+- LIVE قابل للتسليح فقط عند تفعيل `HOKSHA_MT5_ALLOW_LIVE=1` يدوياً على خادم MT5 وبعد تحقق الحساب الحقيقي. الحزمة لا تفعّل متغير الخادم ولا تنفذ أي صفقة عند التثبيت.
+- لم يتم اختبار تنفيذ صفقة على حساب حقيقي ضمن هذه الحزمة؛ يجب إجراء اختبار DEMO أولاً والتحقق من نوع الحساب ومواصفات العقد والسبريد والهامش لدى الوسيط.

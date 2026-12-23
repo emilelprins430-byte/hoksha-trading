@@ -11,9 +11,8 @@ android {
         applicationId = "com.hoksha.aitrader.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 181
-        versionName = "1.8.1"
-
+        versionCode = 182
+        versionName = "1.8.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

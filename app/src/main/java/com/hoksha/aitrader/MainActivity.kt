@@ -2,6 +2,8 @@ package com.hoksha.aitrader
 
 import android.annotation.SuppressLint
 import android.graphics.Color
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.util.Xml
 import android.webkit.JavascriptInterface
@@ -29,41 +31,47 @@ class MainActivity : AppCompatActivity() {
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(25, TimeUnit.SECONDS)
         .build()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#0a0e17"))
             settings.javaScriptEnabled = true
-            settings.domStorageEnabled = false
+            // The UI persists only non-secret preferences; access tokens stay in session memory.
+            settings.domStorageEnabled = true
             settings.allowFileAccess = true
             settings.allowContentAccess = false
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
             settings.cacheMode = WebSettings.LOAD_DEFAULT
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                    if (url.startsWith("file:///android_asset/", ignoreCase = true)) return false
+                    if (url.startsWith("https://", ignoreCase = true)) {
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    }
+                    return true
+                }
+            }
             webChromeClient = WebChromeClient()
             addJavascriptInterface(HokshaNative(), "HokshaNative")
         }
-
         setContentView(webView)
         webView.loadUrl("file:///android_asset/index.html")
     }
 
     override fun onDestroy() {
         scope.cancel()
-        if (this::webView.isInitialized) {
-            webView.destroy()
-        }
+        if (this::webView.isInitialized) webView.destroy()
         super.onDestroy()
     }
 
     private fun emitJs(js: String) {
         runOnUiThread {
-            if (this@MainActivity::webView.isInitialized) {
-                webView.evaluateJavascript(js, null)
-            }
+            if (this@MainActivity::webView.isInitialized) webView.evaluateJavascript(js, null)
         }
     }
 
@@ -102,13 +110,11 @@ class MainActivity : AppCompatActivity() {
                         val tag = parser.name?.lowercase() ?: ""
                         if ((tag == "item" || tag == "entry") && inItem) {
                             if (title.isNotBlank()) {
-                                items.add(
-                                    JSONObject()
-                                        .put("source", sourceName)
-                                        .put("url", if (link.isNotBlank()) link else JSONObject.NULL)
-                                        .put("title", title)
-                                        .put("publishedAt", if (pubDate.isNotBlank()) pubDate else JSONObject.NULL)
-                                )
+                                items.add(JSONObject()
+                                    .put("source", sourceName)
+                                    .put("url", if (link.startsWith("https://")) link else JSONObject.NULL)
+                                    .put("title", title)
+                                    .put("publishedAt", if (pubDate.isNotBlank()) pubDate else JSONObject.NULL))
                             }
                             inItem = false
                         }
@@ -117,7 +123,7 @@ class MainActivity : AppCompatActivity() {
                 event = parser.next()
             }
         } catch (_: Exception) {
-            // Return whatever valid items were parsed without crashing
+            // A broken feed must not crash the app; already parsed valid items are retained.
         }
         return items
     }
@@ -125,61 +131,60 @@ class MainActivity : AppCompatActivity() {
     private fun mt5Request(action: String, baseUrl: String, path: String, token: String, bodyJson: String? = null) {
         scope.launch {
             val cleanBase = baseUrl.trim().trimEnd('/')
-            val fullUrl = cleanBase + path
-            val req = if (bodyJson == null) {
-                BridgeRequestFactory.buildSafeGet(fullUrl, token)
+            val request = if (bodyJson == null) {
+                BridgeRequestFactory.buildSafeGet(cleanBase + path, token)
             } else {
-                BridgeRequestFactory.buildSafePost(fullUrl, bodyJson, token)
+                BridgeRequestFactory.buildSafePost(cleanBase + path, bodyJson, token)
             }
-            if (req == null) {
-                val err = JSONObject()
-                    .put("ok", false)
-                    .put("action", action)
+            if (request == null) {
+                val error = JSONObject().put("ok", false).put("action", action)
                     .put("error", "INVALID_MT5_URL")
-                    .put("message_ar", "يجب أن يستخدم جسر MT5 رابط HTTPS صالح.")
-                emitJs("window.onMT5Result && window.onMT5Result(${err});")
+                    .put("message_ar", "يجب استخدام رابط HTTPS صالح لجسر MT5.")
+                emitJs("window.onMT5Result && window.onMT5Result($error);")
                 return@launch
             }
             try {
-                httpClient.newCall(req).execute().use { res ->
-                    val raw = res.body?.string().orEmpty()
+                httpClient.newCall(request).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
                     val payload = try { JSONObject(raw) } catch (_: Exception) { JSONObject().put("raw", raw) }
-                    payload.put("action", action).put("httpStatus", res.code)
-                    emitJs("window.onMT5Result && window.onMT5Result(${payload});")
+                    payload.put("action", action).put("httpStatus", response.code)
+                    if (!response.isSuccessful && !payload.has("ok")) payload.put("ok", false)
+                    emitJs("window.onMT5Result && window.onMT5Result($payload);")
                 }
             } catch (_: Exception) {
-                val err = JSONObject()
-                    .put("ok", false)
-                    .put("action", action)
+                val error = JSONObject().put("ok", false).put("action", action)
                     .put("error", "NETWORK_ERROR")
-                    .put("message_ar", "تعذر الاتصال بجسر MT5 — تحقق من الشبكة وتشغيل الخادم.")
-                emitJs("window.onMT5Result && window.onMT5Result(${err});")
+                    .put("message_ar", "تعذر الاتصال بجسر MT5. تحقق من الخادم والشبكة.")
+                emitJs("window.onMT5Result && window.onMT5Result($error);")
             }
         }
     }
 
     inner class HokshaNative {
-        @JavascriptInterface
-        fun getAppVersion(): String = "1.8.1"
+        @JavascriptInterface fun getAppVersion(): String = "1.8.2"
+        @JavascriptInterface fun getTradingMode(): String = "PAPER_DEFAULT_LIVE_SERVER_GATED"
+        @JavascriptInterface fun mt5Health(baseUrl: String, token: String) = mt5Request("health", baseUrl, "/health", token)
+        @JavascriptInterface fun mt5Account(baseUrl: String, token: String) = mt5Request("account", baseUrl, "/account", token)
+        @JavascriptInterface fun mt5Positions(baseUrl: String, token: String) = mt5Request("positions", baseUrl, "/positions", token)
 
         @JavascriptInterface
-        fun getTradingMode(): String = "DUAL_MODE_PAPER_DEFAULT"
-
-        @JavascriptInterface
-        fun mt5Health(baseUrl: String, token: String) = mt5Request("health", baseUrl, "/health", token)
-
-        @JavascriptInterface
-        fun mt5Account(baseUrl: String, token: String) = mt5Request("account", baseUrl, "/account", token)
-
-        @JavascriptInterface
-        fun mt5Positions(baseUrl: String, token: String) = mt5Request("positions", baseUrl, "/positions", token)
+        fun mt5ArmLive(baseUrl: String, token: String, payloadJson: String) {
+            val parsed = try { JSONObject(payloadJson) } catch (_: Exception) { null }
+            if (parsed == null) {
+                val error = JSONObject().put("ok", false).put("action", "arm_live").put("error", "INVALID_PAYLOAD")
+                emitJs("window.onMT5Result && window.onMT5Result($error);")
+                return
+            }
+            // The server checks its own LIVE switch, the actual REAL account and the explicit approval.
+            mt5Request("arm_live", baseUrl, "/live/arm", token, parsed.toString())
+        }
 
         @JavascriptInterface
         fun mt5Order(baseUrl: String, token: String, payloadJson: String) {
             val parsed = try { JSONObject(payloadJson) } catch (_: Exception) { null }
             if (parsed == null) {
-                val err = JSONObject().put("ok", false).put("action", "order").put("error", "INVALID_PAYLOAD")
-                emitJs("window.onMT5Result && window.onMT5Result(${err});")
+                val error = JSONObject().put("ok", false).put("action", "order").put("error", "INVALID_PAYLOAD")
+                emitJs("window.onMT5Result && window.onMT5Result($error);")
                 return
             }
             val mode = parsed.optString("account_mode", "DEMO").uppercase()
@@ -188,13 +193,10 @@ class MainActivity : AppCompatActivity() {
                     parsed.optBoolean("safety_tests_passed", false) &&
                     parsed.optString("confirmation_token", "").isNotBlank()
                 if (!confirmed) {
-                    val blocked = JSONObject()
-                        .put("ok", false)
-                        .put("blocked", true)
-                        .put("action", "order")
-                        .put("error", "LIVE_CONFIRMATION_REQUIRED")
-                        .put("message_ar", "تم حظر الأمر الحقيقي: يتطلب تأكيداً صريحاً ومستقلاً من المستخدم.")
-                    emitJs("window.onMT5Result && window.onMT5Result(${blocked});")
+                    val blocked = JSONObject().put("ok", false).put("blocked", true)
+                        .put("action", "order").put("error", "LIVE_CONFIRMATION_REQUIRED")
+                        .put("message_ar", "تم حظر أمر LIVE: يلزم تصريح خادمي صالح لمرة واحدة.")
+                    emitJs("window.onMT5Result && window.onMT5Result($blocked);")
                     return
                 }
             }
@@ -207,34 +209,25 @@ class MainActivity : AppCompatActivity() {
                 val results = JSONArray()
                 var errors = 0
                 for (feedUrl in BridgeRequestFactory.getOfficialNewsFeeds()) {
-                    val req = BridgeRequestFactory.buildSafeGet(feedUrl) ?: continue
+                    val request = BridgeRequestFactory.buildSafeGet(feedUrl) ?: continue
                     try {
-                        httpClient.newCall(req).execute().use { res ->
-                            if (res.isSuccessful) {
-                                val xml = res.body?.string().orEmpty()
-                                val src = when {
+                        httpClient.newCall(request).execute().use { response ->
+                            if (response.isSuccessful) {
+                                val xml = response.body?.string().orEmpty()
+                                val source = when {
                                     feedUrl.contains("federalreserve") -> "Federal Reserve"
                                     feedUrl.contains("bls.gov") -> "BLS"
                                     feedUrl.contains("bea.gov") -> "BEA"
-                                    else -> feedUrl
+                                    feedUrl.contains("news.un.org") -> "United Nations News"
+                                    else -> "Official source"
                                 }
-                                for (item in parseRssItems(xml, src, 5)) {
-                                    results.put(item)
-                                }
-                            } else {
-                                errors++
-                            }
+                                parseRssItems(xml, source, 5).forEach { results.put(it) }
+                            } else errors++
                         }
-                    } catch (_: Exception) {
-                        errors++
-                    }
+                    } catch (_: Exception) { errors++ }
                 }
-                val statusMsg = if (results.length() > 0) {
-                    "تم جلب ${results.length()} خبراً رسمياً (${errors} أخطاء)"
-                } else {
-                    "تعذر الوصول إلى المصادر الاقتصادية الرسمية حالياً"
-                }
-                emitJs("window.onNativeNewsResult && window.onNativeNewsResult(${results}, ${JSONObject.quote(statusMsg)});")
+                val status = if (results.length() > 0) "تم جلب ${results.length()} خبراً رسمياً (${errors} أخطاء)" else "تعذر جلب الأخبار الرسمية حالياً"
+                emitJs("window.onNativeNewsResult && window.onNativeNewsResult($results, ${JSONObject.quote(status)});")
             }
         }
     }

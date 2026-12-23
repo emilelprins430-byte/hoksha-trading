@@ -30,6 +30,8 @@
       ? Number(opts.dailyLossLimitPercent)
       : 3;
 
+    let lastKnownPrices = {};
+
     let state = {
       mode: TRADING_MODE.PAPER_TRADING,
       liveTradingArmed: false,
@@ -134,6 +136,7 @@
     function getStatus(currentPriceMap) {
       let unrealizedPnL = 0;
       const prices = currentPriceMap || {};
+      lastKnownPrices = Object.assign({}, lastKnownPrices, prices);
       const enriched = state.openPositions.map((pos) => {
         const px = prices[pos.symbol];
         let pnl = null;
@@ -157,7 +160,7 @@
         dailyRealizedPnL: state.dailyRealizedPnL,
         dailyLossLimitPercent: state.dailyLossLimitPercent,
         dailyLossLimitAmount: dailyLimitAmount,
-        dailyLossBreached: state.dailyRealizedPnL <= -dailyLimitAmount,
+        dailyLossBreached: state.dailyRealizedPnL + unrealizedPnL <= -dailyLimitAmount,
         openPositions: enriched,
         closedTradesCount: state.closedTrades.length,
         closedTrades: state.closedTrades.slice(-20)
@@ -177,7 +180,13 @@
         };
       }
       const dailyLimitAmount = (state.initialBalance * state.dailyLossLimitPercent) / 100;
-      if (state.dailyRealizedPnL <= -dailyLimitAmount) {
+      const openFloatingPnL = state.openPositions.reduce((total, pos) => {
+        const px = lastKnownPrices[pos.symbol];
+        if (typeof px !== 'number' || !Number.isFinite(px)) return total;
+        const direction = pos.side === 'BUY' ? 1 : -1;
+        return total + (px - pos.entryPrice) * direction * pos.lots * pos.contractSize;
+      }, 0);
+      if (state.dailyRealizedPnL + openFloatingPnL <= -dailyLimitAmount) {
         return {
           ok: false,
           error: 'DAILY_LOSS_LIMIT',

@@ -1,84 +1,98 @@
 #!/usr/bin/env python3
-"""Automated Python & MT5 dual-mode safety tests for HOKSHA PRO v2 v1.8.1."""
+"""Python safety and backend checks for HOKSHA v1.8.2."""
 import os
 import py_compile
 import sys
+from pathlib import Path
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-sys.path.insert(0, os.path.join(ROOT, "mt5_connector"))
-sys.path.insert(0, os.path.join(ROOT, "backend_proxy"))
-
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "mt5_connector"))
+sys.path.insert(0, str(ROOT / "backend_proxy"))
 import hoksha_mt5_demo_bridge as mt5
 import server as proxy_server
+import vercel_app
+from fastapi.testclient import TestClient
 
 
-def main() -> int:
+def test(condition, message):
+    if not condition:
+        raise AssertionError(message)
+    print("PASS:", message)
+
+
+def main():
     for rel in [
-        os.path.join("backend_proxy", "server.py"),
-        os.path.join("mt5_connector", "hoksha_mt5_demo_bridge.py"),
-        os.path.join("tests", "audit_project.py"),
+        "backend_proxy/server.py", "backend_proxy/vercel_app.py",
+        "mt5_connector/hoksha_mt5_demo_bridge.py", "tests/audit_project.py"
     ]:
-        py_compile.compile(os.path.join(ROOT, rel), doraise=True)
-        print(f"PASS: py_compile {rel}")
+        py_compile.compile(str(ROOT / rel), doraise=True)
+        print("PASS: py_compile", rel)
 
-    # 1. Default server-side LIVE flag is OFF -> LIVE rejected
     os.environ["HOKSHA_MT5_ALLOW_LIVE"] = "0"
-    blocked = mt5.validate_order_intent(
-        mt5.OrderIntent(
-            symbol="XAUUSD", side="BUY", volume=0.1, stop_loss=2600,
-            account_mode="LIVE", user_explicit_live_approval=True,
-            safety_tests_passed=True, confirmation_token="LIVE-TEST"
-        )
-    )
-    assert blocked["ok"] is False and blocked["blocked"] is True and blocked["error"] == "SERVER_LIVE_DISABLED"
-    print("PASS: MT5 blocks LIVE when HOKSHA_MT5_ALLOW_LIVE is unset/0")
+    live_disabled = mt5.validate_order_intent(
+        mt5.OrderIntent("XAUUSD", "BUY", 0.01, 2600, account_mode="LIVE",
+                        user_explicit_live_approval=True, safety_tests_passed=True,
+                        confirmation_token="test"),
+        actual_mode="LIVE", live_token_valid=True)
+    test(live_disabled.get("error") == "SERVER_LIVE_DISABLED", "LIVE remains blocked until server-side switch is enabled")
 
-    # 2. Even with server LIVE flag ON, missing confirmation or SL is rejected
     os.environ["HOKSHA_MT5_ALLOW_LIVE"] = "1"
-    no_sl = mt5.validate_order_intent(
-        mt5.OrderIntent(
-            symbol="XAUUSD", side="BUY", volume=0.1, stop_loss=0,
-            account_mode="LIVE", user_explicit_live_approval=True,
-            safety_tests_passed=True, confirmation_token="LIVE-TEST"
-        )
-    )
-    assert no_sl["ok"] is False and no_sl["error"] == "STOP_LOSS_REQUIRED"
-    print("PASS: MT5 blocks LIVE without stop loss")
+    mismatch = mt5.validate_order_intent(mt5.OrderIntent("XAUUSD", "BUY", 0.01, 2600, account_mode="DEMO"), actual_mode="LIVE")
+    test(mismatch.get("error") == "ACCOUNT_MODE_MISMATCH", "DEMO requests are rejected on an actual LIVE account")
 
-    no_tok = mt5.validate_order_intent(
-        mt5.OrderIntent(
-            symbol="XAUUSD", side="BUY", volume=0.1, stop_loss=2600,
-            account_mode="LIVE", user_explicit_live_approval=True,
-            safety_tests_passed=True, confirmation_token=""
-        )
-    )
-    assert no_tok["ok"] is False and no_tok["error"] == "LIVE_CONFIRMATION_REQUIRED"
-    print("PASS: MT5 blocks LIVE without confirmation token")
+    mismatch2 = mt5.validate_order_intent(mt5.OrderIntent("XAUUSD", "BUY", 0.01, 2600, account_mode="LIVE"), actual_mode="DEMO")
+    test(mismatch2.get("error") == "ACCOUNT_MODE_MISMATCH", "LIVE requests are rejected on an actual DEMO account")
 
-    ok_live = mt5.validate_order_intent(
-        mt5.OrderIntent(
-            symbol="XAUUSD", side="BUY", volume=0.1, stop_loss=2600,
-            account_mode="LIVE", user_explicit_live_approval=True,
-            safety_tests_passed=True, confirmation_token="LIVE-CONFIRMED-123"
-        )
-    )
-    assert ok_live["ok"] is True and ok_live["account_mode"] == "LIVE"
-    print("PASS: MT5 validates LIVE only when server flag + approvals + token + SL are all present")
+    no_approval = mt5.validate_order_intent(mt5.OrderIntent("XAUUSD", "BUY", 0.01, 2600, account_mode="LIVE"), actual_mode="LIVE", live_token_valid=False)
+    test(no_approval.get("error") == "LIVE_CONFIRMATION_REQUIRED", "LIVE requires explicit approval and a server-issued one-use token")
 
-    # Restore safe default
-    os.environ["HOKSHA_MT5_ALLOW_LIVE"] = "0"
+    no_sl = mt5.validate_order_intent(mt5.OrderIntent("XAUUSD", "BUY", 0.01, 0, account_mode="DEMO"), actual_mode="DEMO")
+    test(no_sl.get("error") == "STOP_LOSS_REQUIRED", "every order requires a valid stop loss")
 
-    # 3. DEMO works cleanly without live execution
-    demo_res = mt5.validate_order_intent(mt5.OrderIntent(symbol="XAUUSD", side="BUY", volume=0.1, account_mode="DEMO"))
-    assert demo_res["ok"] is True and demo_res["executed"] is False and demo_res["account_mode"] == "DEMO"
-    print("PASS: MT5 DEMO validation succeeds")
+    valid_live = mt5.validate_order_intent(
+        mt5.OrderIntent("XAUUSD", "BUY", 0.01, 2600, account_mode="LIVE",
+                        user_explicit_live_approval=True, safety_tests_passed=True,
+                        confirmation_token="one-use"), actual_mode="LIVE", live_token_valid=True)
+    test(valid_live.get("ok") is True, "LIVE validation passes only with server switch, real account, approval and valid token")
 
-    # 4. Backend proxy never exposes key when unset
-    os.environ.pop("TWELVE_DATA_API_KEY", None)
-    assert proxy_server.get_env_key("TWELVE_DATA_API_KEY") == ""
-    print("PASS: Backend proxy handles missing API key cleanly")
+    valid_demo = mt5.validate_order_intent(mt5.OrderIntent("XAUUSD", "SELL", 0.01, 2700, account_mode="DEMO"), actual_mode="DEMO")
+    test(valid_demo.get("ok") is True, "DEMO validation passes only on an actual DEMO account")
 
-    print("\nALL_PY_TESTS_PASSED=9")
+    token = mt5.issue_live_token(12345)
+    test(mt5.consume_live_token(token, 12345) is True, "LIVE token is accepted once for its bound account")
+    test(mt5.consume_live_token(token, 12345) is False, "LIVE token cannot be replayed")
+    token2 = mt5.issue_live_token(12345)
+    test(mt5.consume_live_token(token2, 99999) is False, "LIVE token cannot be used by another account")
+
+    safe_risk = mt5.validate_account_risk(-50.0, 10000.0, -100.0, 1.0, 3.0)
+    test(safe_risk.get("ok") is True, "server risk calculator accepts loss inside per-trade and daily limits")
+    excessive_trade = mt5.validate_account_risk(-150.0, 10000.0, 0.0, 1.0, 3.0)
+    test(excessive_trade.get("error") == "PER_TRADE_RISK_LIMIT", "server rejects stop-loss risk above per-trade cap")
+    daily_breach = mt5.validate_account_risk(-20.0, 10000.0, -310.0, 1.0, 3.0)
+    test(daily_breach.get("error") == "DAILY_LOSS_LIMIT", "server blocks orders when realized plus floating daily loss breaches limit")
+    unknown_risk = mt5.validate_account_risk(None, 10000.0, 0.0, 1.0, 3.0)
+    test(unknown_risk.get("error") == "RISK_CALCULATION_FAILED", "server fails closed when broker risk calculation is unavailable")
+
+    os.environ["HOKSHA_APP_TOKEN"] = "unit-test-token"
+    test(proxy_server.app_token_valid("Bearer unit-test-token") is True, "backend validates application bearer token")
+    test(proxy_server.app_token_valid("Bearer wrong-token") is False, "backend rejects wrong application token")
+
+    from types import SimpleNamespace
+    fresh_tick = mt5.validate_market_tick(SimpleNamespace(bid=2650.0, ask=2650.1, time=1000), now_epoch=1005, max_age_seconds=30)
+    test(fresh_tick.get("ok") is True, "server accepts a valid fresh bid/ask tick")
+    stale_tick = mt5.validate_market_tick(SimpleNamespace(bid=2650.0, ask=2650.1, time=900), now_epoch=1000, max_age_seconds=30)
+    test(stale_tick.get("error") == "STALE_MARKET_TICK", "server rejects stale broker ticks before an order")
+    crossed_tick = mt5.validate_market_tick(SimpleNamespace(bid=2651.0, ask=2650.1, time=1000), now_epoch=1000, max_age_seconds=30)
+    test(crossed_tick.get("error") == "INVALID_MARKET_TICK", "server rejects invalid bid/ask quotes")
+
+    os.environ["HOKSHA_APP_TOKEN"] = "unit-test-token"
+    api = TestClient(vercel_app.app)
+    test(api.get("/health").status_code == 200, "Vercel FastAPI health endpoint responds")
+    test(api.get("/api/twelvedata/price?symbol=XAU/USD").status_code == 401, "Vercel price endpoint rejects anonymous requests")
+    invalid_symbol = api.get("/api/twelvedata/price?symbol=INVALID", headers={"Authorization": "Bearer unit-test-token"})
+    test(invalid_symbol.status_code == 400, "Vercel price endpoint rejects unsupported symbols")
+    os.environ.pop("HOKSHA_MT5_ALLOW_LIVE", None)
+    print("ALL_PY_TESTS_PASSED=22")
     return 0
 
 

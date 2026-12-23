@@ -1,58 +1,15 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
-  } else {
-    root.HokshaNews = factory();
-  }
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.HokshaNews = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  /**
-   * Authoritative Economic & Macro News Catalog.
-   * Strictly separates confirmed source headlines from analytical interpretations.
-   * Never fabricates live events or fake timestamps.
-   */
   const TRACKED_SOURCES = Object.freeze([
-    {
-      id: 'fed',
-      category: 'Federal Reserve / أسعار الفائدة',
-      name: 'Board of Governors of the Federal Reserve System',
-      url: 'https://www.federalreserve.gov/newsevents/pressreleases.htm',
-      feedUrl: 'https://www.federalreserve.gov/feeds/press_all.xml',
-      impact: 'HIGH'
-    },
-    {
-      id: 'bls',
-      category: 'BLS / CPI / PPI / NFP',
-      name: 'U.S. Bureau of Labor Statistics',
-      url: 'https://www.bls.gov/news.release/',
-      feedUrl: 'https://www.bls.gov/feed/bls_latest.rss',
-      impact: 'HIGH'
-    },
-    {
-      id: 'bea',
-      category: 'BEA / الناتج المحلي وPCE',
-      name: 'U.S. Bureau of Economic Analysis',
-      url: 'https://www.bea.gov/news',
-      feedUrl: 'https://apps.bea.gov/rss/rss.xml',
-      impact: 'HIGH'
-    },
-    {
-      id: 'treasury',
-      category: 'الدولار الأمريكي والعوائد',
-      name: 'U.S. Department of the Treasury — Yield Curve',
-      url: 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates',
-      feedUrl: null,
-      impact: 'MEDIUM'
-    },
-    {
-      id: 'geopolitical',
-      category: 'الأخبار الجيوسياسية',
-      name: 'مراقبة المصادر الرسمية والوكالات الدولية',
-      url: null,
-      feedUrl: null,
-      impact: 'HIGH'
-    }
+    { id: 'fed', category: 'Federal Reserve / الفائدة', name: 'Federal Reserve', url: 'https://www.federalreserve.gov/newsevents/pressreleases.htm', feedUrl: 'https://www.federalreserve.gov/feeds/press_all.xml', impact: 'HIGH' },
+    { id: 'bls', category: 'CPI / PPI / NFP', name: 'U.S. Bureau of Labor Statistics', url: 'https://www.bls.gov/news.release/', feedUrl: 'https://www.bls.gov/feed/bls_latest.rss', impact: 'HIGH' },
+    { id: 'bea', category: 'GDP / PCE', name: 'U.S. Bureau of Economic Analysis', url: 'https://www.bea.gov/news', feedUrl: 'https://apps.bea.gov/rss/rss.xml', impact: 'HIGH' },
+    { id: 'treasury', category: 'عوائد السندات', name: 'U.S. Treasury', url: 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates', feedUrl: null, impact: 'MEDIUM' },
+    { id: 'un', category: 'الأخبار الجيوسياسية', name: 'United Nations News', url: 'https://news.un.org/', feedUrl: 'https://news.un.org/feed/subscribe/en/news/all/rss.xml', impact: 'HIGH' }
   ]);
 
   const KEYWORDS = Object.freeze([
@@ -67,37 +24,36 @@
     { key: 'DOLLAR', labelAr: 'الدولار الأمريكي', impact: 'MEDIUM' },
     { key: 'GDP', labelAr: 'الناتج المحلي (GDP)', impact: 'MEDIUM' },
     { key: 'PCE', labelAr: 'التضخم الأساسي (PCE)', impact: 'HIGH' },
-    { key: 'GEOPOLITIC', labelAr: 'تطورات جيوسياسية', impact: 'HIGH' }
+    { key: 'GEOPOLITIC', labelAr: 'تطورات جيوسياسية', impact: 'HIGH' },
+    { key: 'IRAN', labelAr: 'إيران', impact: 'HIGH' },
+    { key: 'MIDDLE EAST', labelAr: 'الشرق الأوسط', impact: 'HIGH' },
+    { key: 'OIL', labelAr: 'النفط والطاقة', impact: 'HIGH' },
+    { key: 'CRUDE', labelAr: 'النفط الخام', impact: 'HIGH' },
+    { key: 'SANCTION', labelAr: 'العقوبات', impact: 'HIGH' },
+    { key: 'CEASEFIRE', labelAr: 'وقف إطلاق النار', impact: 'HIGH' },
+    { key: 'MILITARY', labelAr: 'تطورات عسكرية', impact: 'HIGH' },
+    { key: 'WAR', labelAr: 'نزاع مسلح', impact: 'HIGH' }
   ]);
 
   function classifyItem(rawItem) {
-    const title = String((rawItem && rawItem.title) || '').trim();
+    const raw = rawItem || {};
+    const title = String(raw.title || raw.confirmedHeadline || '').trim();
     const upper = title.toUpperCase();
     const tags = [];
-    let impact = 'LOW';
-
-    for (const kw of KEYWORDS) {
-      if (upper.includes(kw.key)) {
-        tags.push(kw.labelAr);
-        if (kw.impact === 'HIGH') impact = 'HIGH';
-        else if (kw.impact === 'MEDIUM' && impact === 'LOW') impact = 'MEDIUM';
+    let impact = String(raw.source || '').toUpperCase().includes('UNITED NATIONS') ? 'HIGH' : 'LOW';
+    for (const keyword of KEYWORDS) {
+      if (upper.includes(keyword.key)) {
+        tags.push(keyword.labelAr);
+        if (keyword.impact === 'HIGH') impact = 'HIGH';
+        else if (keyword.impact === 'MEDIUM' && impact === 'LOW') impact = 'MEDIUM';
       }
     }
-
     return {
-      source: rawItem.source || 'مصدر غير محدد',
-      url: rawItem.url || null,
-      publishedAt: rawItem.publishedAt || null,
-      confirmedHeadline: title,
-      impact,
-      tags,
-      // Explicitly separated analytical interpretation — never mixed with confirmed headline
-      analyticalNote: rawItem.analyticalNote || 'لا يوجد تفسير تحليلي مرفق — اعتمد على النص الرسمي للمصدر.'
+      source: raw.source || 'مصدر غير محدد', url: raw.url || null,
+      publishedAt: raw.publishedAt || null, confirmedHeadline: title,
+      impact: impact, tags: tags,
+      analyticalNote: 'التصنيف آلي بالكلمات المفتاحية ولا يحدد اتجاه أثر الخبر على الذهب. راجع النص الأصلي والسياق قبل اتخاذ قرار.'
     };
   }
-
-  return {
-    TRACKED_SOURCES,
-    classifyItem
-  };
+  return { TRACKED_SOURCES: TRACKED_SOURCES, classifyItem: classifyItem };
 });

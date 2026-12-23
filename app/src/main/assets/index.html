@@ -1,54 +1,147 @@
-    <section id="tab-settings" class="tab-panel">
-      <div class="card">
-        <h2 data-i18n="settings_lang_title">اللغة والإعدادات</h2>
-        <div class="form-grid">
-          <label class="field">اللغة (Language)
-            <select id="languageSelect">
-              <option value="ar">العربية</option>
-              <option value="en">English</option>
-              <option value="fr">Français</option>
-              <option value="es">Español</option>
-            </select>
-          </label>
-          <label class="field">رابط سيرفر Vercel
-            <input id="backendUrlInput" type="url" dir="ltr" placeholder="https://vercel.app" />
-          </label>
-          <label class="field">رمز الحماية السري (ADMIN_TOKEN)
-            <input id="adminTokenInput" type="password" dir="ltr" placeholder="أدخل قيمة ADMIN_TOKEN المضبوطة في Vercel" />
-          </label>
-        </div>
-        <div class="btn-row">
-          <button id="applyBackendBtn" class="btn" type="button">حفظ وتحديث الاتصال</button>
-        </div>
-        <div id="settingsStatusMsg" class="kpi-sub" style="margin-top:8px;"></div>
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#070b14" />
+  <meta name="description" content="HOKSHA PRO — منصة تحليل الذهب وإدارة المخاطر والتداول التجريبي" />
+  <title>HOKSHA PRO v2</title>
+  <link rel="stylesheet" href="css/hoksha.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">H</div>
+    <div class="brand"><h1>HOKSHA PRO</h1><small>الإصدار 1.8.2 · التحليل وإدارة المخاطر</small></div>
+    <div class="mode-buttons" role="group" aria-label="Trading mode">
+      <button id="modeDemoBtn" class="mode-btn demo active" type="button">PAPER</button>
+      <button id="modeLiveBtn" class="mode-btn live" type="button">LIVE</button>
+    </div>
+    <div id="connectionPill" class="status-pill"><i></i><span id="connectionText">غير متصل</span></div>
+  </header>
+
+  <nav class="bottom-nav" aria-label="التنقل الرئيسي">
+    <button class="nav-btn active" data-tab="dashboard" type="button">الرئيسية</button>
+    <button class="nav-btn" data-tab="analysis" type="button">التحليل</button>
+    <button class="nav-btn" data-tab="paper" type="button">PAPER</button>
+    <button class="nav-btn" data-tab="mt5" type="button">MT5</button>
+    <button class="nav-btn" data-tab="news" type="button">الأخبار</button>
+    <button class="nav-btn" data-tab="risk" type="button">المخاطر</button>
+    <button class="nav-btn" data-tab="settings" type="button">الإعدادات</button>
+  </nav>
+
+  <div id="dataAlertBanner" class="alert-banner">اضبط اتصال الخادم لجلب الأسعار الحقيقية.</div>
+  <div class="mode-strip">
+    <span id="activeModeBadge" class="badge green">الوضع الحالي: PAPER</span>
+    <label for="symbolSelect">السوق:</label>
+    <select id="symbolSelect">
+      <option value="XAU/USD">XAU/USD — الذهب</option>
+      <option value="EUR/USD">EUR/USD — اليورو</option>
+      <option value="GBP/USD">GBP/USD — الإسترليني</option>
+      <option value="USD/JPY">USD/JPY — الين</option>
+      <option value="SPX">SPX — S&amp;P 500</option>
+      <option value="AAPL">AAPL — Apple</option>
+    </select>
+    <button id="refreshBtn" class="btn secondary" type="button">تحديث البيانات</button>
+  </div>
+
+  <main>
+    <section id="tab-dashboard" class="tab-panel active">
+      <div class="grid">
+        <div class="card"><div class="kpi-label">السوق</div><div id="kpiMarket" class="kpi-value">XAU/USD</div><div id="kpiMarketName" class="kpi-sub">الذهب / الدولار</div></div>
+        <div class="card"><div class="kpi-label">آخر سعر مستلم</div><div id="kpiPrice" class="kpi-value">—</div><div id="kpiLastUpdate" class="kpi-sub">بانتظار البيانات</div></div>
+        <div class="card"><div class="kpi-label">الاتجاه</div><div id="kpiTrend" class="kpi-value">غير محدد</div><div id="kpiMtfSummary" class="kpi-sub">تحليل متعدد الأطر</div></div>
+        <div class="card"><div class="kpi-label">الإشارة</div><div id="kpiSignal" class="kpi-value">WAIT</div><div id="kpiStrength" class="kpi-sub">لا توجد إشارة مؤكدة</div></div>
       </div>
+      <div class="card"><h2>الرسم البياني — 15 دقيقة</h2><canvas id="priceChart" width="900" height="320" aria-label="الرسم البياني للشموع"></canvas></div>
+      <div class="grid-2">
+        <div class="card"><h2>الحساب التجريبي</h2><div id="kpiPaperBalance" class="kpi-value">10,000.00 USD</div><div id="kpiPaperSub" class="kpi-sub">التداول الحقيقي غير مفعل تلقائياً</div></div>
+        <div class="card"><h2>حالة الخدمات</h2><div class="table-wrap"><table><tbody>
+          <tr><td>مصدر الأسعار</td><td id="serviceBackend">غير متصل</td></tr>
+          <tr><td>جسر MT5</td><td id="serviceMt5">غير متصل</td></tr>
+          <tr><td>التداول الحقيقي</td><td id="serviceLive">مغلق</td></tr>
+          <tr><td>البوت التجريبي</td><td id="serviceAutoBot">متوقف</td></tr>
+        </tbody></table></div></div>
+      </div>
+      <div class="card"><h2>ملخص التحليل</h2><div id="analysisSummaryBox" class="kpi-sub">بانتظار بيانات كافية.</div></div>
+    </section>
+
+    <section id="tab-analysis" class="tab-panel">
+      <div class="card"><h2>التحليل الفني متعدد الأطر</h2><div id="analysisDetails" class="kpi-sub">لا توجد بيانات تحليل بعد.</div></div>
+      <div class="card"><h2>حالة الأطر الزمنية</h2><div id="timeframeStatus" class="table-wrap"></div></div>
+      <div class="card"><h2>تحليل الذكاء الاصطناعي</h2><p class="kpi-sub">يُرسل ملخص الأسعار والمؤشرات وعناوين الأخبار المتاحة إلى OpenAI عبر Backend؛ لا ينفّذ هذا التحليل صفقات.</p><div class="btn-row"><button id="aiAnalysisBtn" class="btn" type="button">تحليل السوق بواسطة OpenAI</button></div><div id="aiAnalysisOutput" class="kpi-sub" style="white-space:pre-wrap;margin-top:10px;"></div></div>
+    </section>
+
+    <section id="tab-paper" class="tab-panel">
+      <div class="card"><h2>فتح صفقة تجريبية</h2><div class="form-grid">
+        <label class="field">الاتجاه<select id="paperSide"><option value="BUY">شراء BUY</option><option value="SELL">بيع SELL</option></select></label>
+        <label class="field">سعر الدخول<input id="paperEntry" type="number" step="any" /></label>
+        <label class="field">وقف الخسارة<input id="paperSl" type="number" step="any" /></label>
+        <label class="field">جني الأرباح<input id="paperTp" type="number" step="any" /></label>
+        <label class="field">اللوت<input id="paperLots" type="number" min="0.01" step="0.01" value="0.01" /></label>
+      </div><div class="btn-row"><button id="paperOpenBtn" class="btn demo" type="button">فتح صفقة PAPER</button><button id="paperRefreshBtn" class="btn secondary" type="button">تحديث الحساب</button></div><div id="paperStatus" class="kpi-sub"></div></div>
+      <div class="card"><h2>الصفقات المفتوحة</h2><div id="paperPositions" class="table-wrap">لا توجد صفقات.</div></div>
+      <div class="card"><h2>سجل الصفقات المغلقة</h2><div id="paperHistory" class="table-wrap">لا توجد صفقات مغلقة.</div></div>
+      <div class="card"><h2>التشغيل الآلي التجريبي</h2><div class="form-grid"><label class="field">فترة الفحص<select id="autoBotIntervalSelect"><option value="60000">دقيقة</option><option value="300000" selected>5 دقائق</option><option value="900000">15 دقيقة</option></select></label></div><div class="btn-row"><button id="startAutoBotBtn" class="btn demo" type="button">تشغيل PAPER Bot</button><button id="stopAutoBotBtn" class="btn danger" type="button">إيقاف البوت</button><button id="tickNowBtn" class="btn secondary" type="button">فحص إشارة الآن</button></div><div id="autoBotStatusBox" class="kpi-sub"></div><div id="autoBotLogsBox" class="kpi-sub" style="white-space:pre-line;margin-top:8px;">لا توجد سجلات.</div></div>
+    </section>
+
+    <section id="tab-mt5" class="tab-panel">
+      <div class="card"><h2>اتصال MetaTrader 5</h2><div class="form-grid">
+        <label class="field">عنوان جسر MT5 (HTTPS)<input id="mt5UrlInput" type="url" dir="ltr" placeholder="https://your-mt5-bridge.example" /></label>
+        <label class="field">رمز ربط الجسر<input id="mt5TokenInput" type="password" dir="ltr" autocomplete="off" /></label>
+      </div><div class="btn-row"><button id="mt5ConnectBtn" class="btn" type="button">فحص الاتصال والحساب</button></div><div id="mt5Status" class="kpi-sub">غير متصل</div><div id="mt5Account" class="kpi-sub"></div></div>
+      <div class="card"><h2>إرسال أمر إلى الحساب المتصل</h2><p class="kpi-sub">يتحقق الخادم من نوع الحساب الفعلي، وحجم العقد، ووقف الخسارة، وموافقة LIVE ذات الاستخدام الواحد.</p><div class="form-grid">
+        <label class="field">نوع الحساب<select id="mt5AccountMode"><option value="DEMO">DEMO فقط</option><option value="LIVE">LIVE حقيقي</option></select></label>
+        <label class="field">الاتجاه<select id="mt5Side"><option value="BUY">BUY</option><option value="SELL">SELL</option></select></label>
+        <label class="field">حجم اللوت<input id="mt5Lots" type="number" min="0.01" step="0.01" value="0.01" /></label>
+        <label class="field">وقف الخسارة<input id="mt5Sl" type="number" step="any" /></label>
+        <label class="field">جني الأرباح<input id="mt5Tp" type="number" step="any" /></label>
+      </div><div class="btn-row"><button id="mt5ExecBtn" class="btn danger" type="button">إرسال الأمر بعد التحقق</button></div><div id="mt5Output" class="kpi-sub"></div></div>
+    </section>
+
+    <section id="tab-news" class="tab-panel">
+      <div class="card"><h2>الأخبار الاقتصادية الرسمية</h2><p id="newsStatus" class="kpi-sub">لم يتم التحديث.</p><div class="btn-row"><button id="refreshNewsBtn" class="btn secondary" type="button">تحديث الأخبار الرسمية</button></div><div id="newsList" class="news-list"></div></div>
+      <div class="card"><h2>مصادر متابعة السوق</h2><div id="newsSources" class="kpi-sub"></div></div>
+    </section>
+
+    <section id="tab-risk" class="tab-panel">
+      <div class="card"><h2>حاسبة المخاطر وحجم الصفقة</h2><div class="form-grid">
+        <label class="field">رصيد الحساب<input id="riskBalance" type="number" min="1" value="10000" /></label>
+        <label class="field">عملة الحساب<select id="riskCurrency"><option value="USD">USD</option><option value="EUR">EUR</option><option value="JPY">JPY</option></select></label>
+        <label class="field">المخاطرة (%)<input id="riskPct" type="number" min="0.01" max="2" step="0.01" value="1" /></label>
+        <label class="field">الاتجاه<select id="riskSide"><option value="BUY">BUY</option><option value="SELL">SELL</option></select></label>
+        <label class="field">الدخول<input id="riskEntry" type="number" step="any" /></label>
+        <label class="field">وقف الخسارة<input id="riskStop" type="number" step="any" /></label>
+        <label class="field">الهدف<input id="riskTarget" type="number" step="any" /></label>
+        <label class="field">تحويل عملة التسعير إلى عملة الحساب<input id="riskFxRate" type="number" step="any" placeholder="1 عند تطابق العملتين" /></label>
+      </div><div class="btn-row"><button id="calcRiskBtn" class="btn" type="button">احسب المخاطرة واللوت</button></div><div id="riskOutput" class="kpi-sub"></div></div>
+    </section>
+
+    <section id="tab-settings" class="tab-panel">
+      <div class="card"><h2>إعدادات الاتصال</h2><div class="form-grid">
+        <label class="field">رابط Backend (HTTPS)<input id="backendUrlInput" type="url" dir="ltr" placeholder="https://your-backend.example" /></label>
+        <label class="field">رمز وصول التطبيق (ليس مفتاح Twelve Data أو OpenAI)<input id="appAccessTokenInput" type="password" dir="ltr" autocomplete="off" /></label>
+        <label class="field">اللغة<select id="languageSelect"><option value="ar">العربية</option><option value="en">English</option></select></label>
+      </div><div class="btn-row"><button id="applyBackendBtn" class="btn" type="button">حفظ الاتصال في هذه الجلسة</button><button id="clearTokenBtn" class="btn secondary" type="button">مسح الرموز من الذاكرة</button></div><p class="kpi-sub">لا تضع مفاتيح Twelve Data أو OpenAI داخل التطبيق. تحفظ هذه المفاتيح في متغيرات بيئة الخادم فقط. رمز وصول التطبيق مطلوب لمصادقة الطلبات ويُحفظ في الذاكرة خلال الجلسة.</p><div id="settingsStatusMsg" class="kpi-sub"></div></div>
     </section>
   </main>
 
-  <div id="liveConfirmModal" class="modal-backdrop">
-    <div class="modal-card">
-      <h3>تأكيد تفعيل الحساب الحقيقي (LIVE)</h3>
-      <p class="kpi-sub" style="margin:8px 0;">تفعيل الوضع الحقيقي يسمح بتنفيذ الصفقات على حسابك الحقيقي بالتوازي أو منفرداً.</p>
-      <label class="check-row"><input id="chkRiskAck" type="checkbox" /> <span>أوافق على تحمل مخاطر التداول الحقيقي.</span></label>
-      <label class="field">اكتب كلمة LIVE للتأكيد:
-        <input id="livePhraseInput" type="text" placeholder="LIVE" />
-      </label>
-      <div id="liveModalError" style="color:var(--red);font-size:12px;margin-top:6px;"></div>
-      <div class="btn-row">
-        <button id="confirmLiveModalBtn" class="btn danger" type="button">تفعيل LIVE</button>
-        <button id="cancelLiveModalBtn" class="btn secondary" type="button">إلغاء</button>
-      </div>
+  <div id="liveConfirmModal" class="modal-backdrop" style="display:none;">
+    <div class="modal-card"><h3>طلب تسليح وضع LIVE</h3><p class="kpi-sub">لن يتفعّل LIVE إلا إذا أكد خادم MT5 أن الحساب المتصل حقيقي، وأن التداول الحقيقي مسموح على الخادم.</p>
+      <label class="check-row"><input id="chkRiskAck" type="checkbox" /><span>أوافق صراحةً على مخاطر التداول الحقيقي.</span></label>
+      <label class="check-row"><input id="chkSafetyAck" type="checkbox" /><span>تحققت من بيانات الحساب وحدود المخاطر ووقف الخسارة.</span></label>
+      <label class="field">اكتب LIVE للتأكيد<input id="livePhraseInput" type="text" autocomplete="off" /></label>
+      <div id="liveModalError" class="kpi-sub" style="color:var(--red);"></div>
+      <div class="btn-row"><button id="confirmLiveModalBtn" class="btn danger" type="button">طلب تفعيل LIVE من الخادم</button><button id="cancelLiveModalBtn" class="btn secondary" type="button">إلغاء</button></div>
     </div>
   </div>
 
-  <!-- استدعاء وحدات التطبيق بالترتيب الصحيح -->
-  <script src="js/markets.js"></script>
-  <script src="js/analysis.js"></script>
-  <script src="js/risk.js"></script>
-  <script src="js/paper.js"></script>
-  <script src="js/data-provider.js"></script>
-  <script src="js/news.js"></script>
-  <script src="js/chart.js"></script>
+  <script src="js/market_registry.js"></script>
+  <script src="js/analysis_engine.js"></script>
+  <script src="js/risk_manager.js"></script>
+  <script src="js/paper_trading.js"></script>
+  <script src="js/data_provider.js"></script>
+  <script src="js/news_module.js"></script>
+  <script src="js/chart_renderer.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

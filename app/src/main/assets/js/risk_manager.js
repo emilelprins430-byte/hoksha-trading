@@ -1,152 +1,77 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
-  } else {
-    root.HokshaRisk = factory();
-  }
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.HokshaRisk = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  /**
-   * Risk Manager — instrument-aware, never assumes a fixed pip value,
-   * never assumes leverage or margin without broker-supplied values,
-   * blocks trades on missing/stale data or breached daily loss limit.
-   */
+  function reject(reason, extra) { return Object.assign({ allowed: false, reasonAr: reason }, extra || {}); }
   function calculatePosition(params) {
-    const p = params || {};
-    const instrument = p.instrument;
-    const dataAvailable = Boolean(p.dataAvailable);
-    const dataStale = Boolean(p.dataStale);
-    const accountBalance = Number(p.accountBalance);
-    const riskPercent = Number(p.riskPercent);
-    const entryPrice = Number(p.entryPrice);
-    const stopLoss = Number(p.stopLoss);
-    const takeProfit = p.takeProfit !== undefined && p.takeProfit !== null && p.takeProfit !== ''
-      ? Number(p.takeProfit)
-      : null;
-    const dailyRealizedPnL = Number(p.dailyRealizedPnL || 0);
-    const dailyLossLimitPercent = Number(p.dailyLossLimitPercent);
+    var p = params || {};
+    var inst = p.instrument;
+    var balance = Number(p.accountBalance);
+    var riskPct = Number(p.riskPercent);
+    var entry = Number(p.entryPrice);
+    var stop = Number(p.stopLoss);
+    var target = p.takeProfit == null || p.takeProfit === '' ? null : Number(p.takeProfit);
+    var side = String(p.side || (stop < entry ? 'BUY' : 'SELL')).toUpperCase();
+    if (!p.dataAvailable || p.dataStale) return reject(p.dataStale ? 'تم منع الحساب: بيانات السوق قديمة.' : 'تم منع الحساب: لا توجد بيانات سوق فعلية.');
+    if (!inst || !Number.isFinite(inst.pipSize) || inst.pipSize <= 0 || !Number.isFinite(inst.contractSize) || inst.contractSize <= 0) return reject('مواصفات العقد وحجم النقطة غير متاحة من مصدر موثوق.');
+    if (!Number.isFinite(balance) || balance <= 0) return reject('رصيد الحساب غير صالح.');
+    if (!Number.isFinite(riskPct) || riskPct < 0.01 || riskPct > 2) return reject('نسبة المخاطرة يجب أن تكون بين 0.01% و2%.');
+    if (!Number.isFinite(entry) || entry <= 0 || !Number.isFinite(stop) || stop <= 0 || entry === stop) return reject('سعر الدخول ووقف الخسارة غير صالحين.');
+    if (side !== 'BUY' && side !== 'SELL') return reject('اتجاه الصفقة غير صالح.');
+    if ((side === 'BUY' && stop >= entry) || (side === 'SELL' && stop <= entry)) return reject('وقف الخسارة يقع في الجهة الخاطئة بالنسبة لاتجاه الصفقة.');
+    if (target !== null && (!Number.isFinite(target) || target <= 0 || (side === 'BUY' && target <= entry) || (side === 'SELL' && target >= entry))) return reject('هدف جني الأرباح يجب أن يكون في اتجاه الربح الصحيح.');
 
-    // Optional broker-provided values ONLY (never assumed!)
-    const brokerLeverage = p.brokerLeverage !== undefined && p.brokerLeverage !== null && p.brokerLeverage !== ''
-      ? Number(p.brokerLeverage)
-      : null;
-    const contractSizeOverride = p.contractSizeOverride !== undefined && p.contractSizeOverride !== null && p.contractSizeOverride !== ''
-      ? Number(p.contractSizeOverride)
-      : null;
+    var accountCurrency = String(p.accountCurrency || inst.quoteCurrency || '').toUpperCase();
+    var quoteCurrency = String(inst.quoteCurrency || '').toUpperCase();
+    var quoteToAccount = quoteCurrency === accountCurrency ? 1 : Number(p.quoteToAccountRate);
+    if (!Number.isFinite(quoteToAccount) || quoteToAccount <= 0) return reject('يلزم سعر تحويل موثوق من عملة تسعير الأداة إلى عملة الحساب قبل حساب اللوت.');
 
-    if (!dataAvailable || dataStale) {
-      return {
-        allowed: false,
-        reasonAr: dataStale
-          ? 'تم منع الصفقة: بيانات السوق قديمة أو متأخرة'
-          : 'تم منع الصفقة: لا توجد بيانات سوق فعلية متاحة'
-      };
+    var dailyLossLimitPct = Number(p.dailyLossLimitPercent);
+    var dailyLossLimitAmount = Number.isFinite(dailyLossLimitPct) && dailyLossLimitPct > 0 ? balance * dailyLossLimitPct / 100 : null;
+    var dailyPnl = Number(p.dailyRealizedPnL || 0) + Number(p.dailyUnrealizedPnL || 0);
+    if (dailyLossLimitAmount !== null && dailyPnl <= -dailyLossLimitAmount) return reject('تم بلوغ حد الخسارة اليومية شاملاً الخسائر العائمة؛ تم حظر المخاطرة الجديدة.', { dailyLossBreached: true, dailyLossLimitAmount: dailyLossLimitAmount });
+
+    var contractSize = Number(p.contractSizeOverride || inst.contractSize);
+    if (!Number.isFinite(contractSize) || contractSize <= 0) return reject('حجم العقد غير صالح.');
+    var stopDistance = Math.abs(entry - stop);
+    var riskAmount = balance * riskPct / 100;
+    var lossPerLot = stopDistance * contractSize * quoteToAccount;
+    if (!Number.isFinite(lossPerLot) || lossPerLot <= 0) return reject('تعذر حساب الخسارة المتوقعة لكل لوت.');
+    var rawLots = riskAmount / lossPerLot;
+
+    var minLot = Number(p.volumeMin);
+    var maxLot = Number(p.volumeMax);
+    var step = Number(p.volumeStep);
+    if (!Number.isFinite(step) || step <= 0) step = 0.01;
+    if (!Number.isFinite(minLot) || minLot <= 0) minLot = step;
+    if (!Number.isFinite(maxLot) || maxLot <= 0) maxLot = 100;
+    var lots = Math.floor((rawLots + 1e-12) / step) * step;
+    lots = Number(lots.toFixed(8));
+    if (lots < minLot) return reject('حجم الصفقة الناتج أقل من الحد الأدنى للوسيط؛ لا ترفع اللوت تلقائياً لأنه سيزيد المخاطرة.', { rawLots: rawLots, minLot: minLot });
+    if (lots > maxLot) lots = Math.floor(maxLot / step) * step;
+    if (lots <= 0) return reject('حجم اللوت بعد التقريب غير صالح.');
+
+    var rr = target === null ? null : Math.abs(target - entry) / stopDistance;
+    var estimatedMargin = null;
+    var marginNote = 'لم يتم تقدير الهامش دون قيمة هامش العقد التي يرسلها الوسيط.';
+    if (Number.isFinite(Number(p.marginPerLot)) && Number(p.marginPerLot) > 0) {
+      estimatedMargin = lots * Number(p.marginPerLot);
+      marginNote = 'الهامش التقديري مبني على هامش اللوت الذي يرسله الوسيط.';
     }
-
-    if (!instrument || typeof instrument.pipSize !== 'number' || typeof instrument.contractSize !== 'number') {
-      return {
-        allowed: false,
-        reasonAr: 'تم منع الصفقة: مواصفات الأداة المالية (حجم العقد / حجم النقطة) غير محددة'
-      };
-    }
-
-    if (!Number.isFinite(accountBalance) || accountBalance <= 0) {
-      return { allowed: false, reasonAr: 'رصيد الحساب غير صالح' };
-    }
-    if (!Number.isFinite(riskPercent) || riskPercent <= 0 || riskPercent > 20) {
-      return { allowed: false, reasonAr: 'نسبة المخاطرة يجب أن تكون بين 0.01% و20%' };
-    }
-    if (!Number.isFinite(entryPrice) || entryPrice <= 0 || !Number.isFinite(stopLoss) || stopLoss <= 0) {
-      return { allowed: false, reasonAr: 'سعر الدخول ووقف الخسارة يجب أن يكونا أكبر من صفر' };
-    }
-    if (entryPrice === stopLoss) {
-      return { allowed: false, reasonAr: 'وقف الخسارة لا يمكن أن يساوي سعر الدخول' };
-    }
-
-    // Daily loss limit check
-    let dailyLossLimitAmount = null;
-    if (Number.isFinite(dailyLossLimitPercent) && dailyLossLimitPercent > 0) {
-      dailyLossLimitAmount = (accountBalance * dailyLossLimitPercent) / 100;
-      if (dailyRealizedPnL <= -dailyLossLimitAmount) {
-        return {
-          allowed: false,
-          dailyLossBreached: true,
-          dailyLossLimitAmount,
-          reasonAr: `تم بلوغ حد الخسارة اليومي (${dailyLossLimitAmount.toFixed(2)}) — تم إيقاف الصفقات الجديدة اليوم`
-        };
-      }
-    }
-
-    const contractSize = Number.isFinite(contractSizeOverride) && contractSizeOverride > 0
-      ? contractSizeOverride
-      : instrument.contractSize;
-
-    const side = stopLoss < entryPrice ? 'BUY' : 'SELL';
-    const stopDistancePrice = Math.abs(entryPrice - stopLoss);
-    const stopDistancePips = stopDistancePrice / instrument.pipSize;
-    const riskAmount = (accountBalance * riskPercent) / 100;
-
-    // Loss per 1.0 lot in quote currency (assumes quote currency matches account currency if USD)
-    const lossPerLot = stopDistancePrice * contractSize;
-    const pipValuePerLot = instrument.pipSize * contractSize;
-    const lots = lossPerLot > 0 ? riskAmount / lossPerLot : 0;
-
-    let riskReward = null;
-    let rewardAmount = null;
-    let tpDistancePips = null;
-    if (takeProfit !== null && Number.isFinite(takeProfit) && takeProfit > 0) {
-      const validTp = side === 'BUY' ? takeProfit > entryPrice : takeProfit < entryPrice;
-      if (!validTp) {
-        return {
-          allowed: false,
-          reasonAr: side === 'BUY'
-            ? 'هدف جني الأرباح لصفقة BUY يجب أن يكون أعلى من سعر الدخول'
-            : 'هدف جني الأرباح لصفقة SELL يجب أن يكون أدنى من سعر الدخول'
-        };
-      }
-      const tpDist = Math.abs(takeProfit - entryPrice);
-      tpDistancePips = tpDist / instrument.pipSize;
-      riskReward = tpDist / stopDistancePrice;
-      rewardAmount = riskAmount * riskReward;
-    }
-
-    // Do NOT assume leverage or margin unless explicitly supplied by broker
-    let estimatedMargin = null;
-    let marginNoteAr = 'لم تُفترض رافعة أو هامش — يتطلب إدخال بيانات الوسيط الفعلية';
-    if (brokerLeverage !== null && Number.isFinite(brokerLeverage) && brokerLeverage > 0) {
-      const notional = lots * contractSize * entryPrice;
-      estimatedMargin = notional / brokerLeverage;
-      marginNoteAr = `الهامش المحسوب بناءً على رافعة الوسيط المدخلة (1:${brokerLeverage})`;
-    }
-
+    var actualRisk = lossPerLot * lots;
     return {
-      allowed: true,
-      symbol: instrument.symbol,
-      side,
-      entryPrice,
-      stopLoss,
-      takeProfit,
-      stopDistancePrice,
-      stopDistancePips,
-      tpDistancePips,
-      pipSize: instrument.pipSize,
-      contractSize,
-      pipValuePerLot,
-      quoteCurrency: instrument.quoteCurrency,
-      riskAmount,
-      rewardAmount,
-      riskReward,
-      recommendedLots: Number(lots.toFixed(4)),
-      dailyLossLimitAmount,
-      dailyLossBreached: false,
-      brokerLeverageProvided: brokerLeverage !== null && Number.isFinite(brokerLeverage) && brokerLeverage > 0,
-      estimatedMargin,
-      marginNoteAr
+      allowed: true, symbol: inst.symbol, side: side, entryPrice: entry, stopLoss: stop, takeProfit: target,
+      stopDistancePrice: stopDistance, stopDistancePips: stopDistance / inst.pipSize,
+      pipSize: inst.pipSize, contractSize: contractSize, pipValuePerLot: inst.pipSize * contractSize * quoteToAccount,
+      quoteCurrency: quoteCurrency, accountCurrency: accountCurrency, quoteToAccountRate: quoteToAccount,
+      riskAmount: riskAmount, estimatedRiskAtRoundedVolume: actualRisk, riskReward: rr,
+      rewardAmount: rr === null ? null : actualRisk * rr,
+      recommendedLots: lots, rawLots: rawLots, volumeStep: step, volumeMin: minLot, volumeMax: maxLot,
+      dailyLossLimitAmount: dailyLossLimitAmount, dailyLossBreached: false,
+      estimatedMargin: estimatedMargin, marginNoteAr: marginNote
     };
   }
-
-  return {
-    calculatePosition
-  };
+  return { calculatePosition: calculatePosition };
 });

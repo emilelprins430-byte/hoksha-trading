@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "backend_proxy/vercel_app.py": {
+      "maxDuration": 60
+    }
+  }
+}
