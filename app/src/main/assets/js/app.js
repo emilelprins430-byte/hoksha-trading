@@ -14,7 +14,7 @@
   var I18N = {
     ar: {
       dir: 'rtl',
-      version_sub: 'الإصدار 2.0.0 · التداول الآلي والمزدوج',
+      version_sub: 'الإصدار 2.1.0 · التداول الآلي والمزدوج',
       disconnected: 'غير متصل بمصدر الأسعار',
       nav_dashboard: 'لوحة التحكم',
       nav_autobot: 'التداول الآلي',
@@ -37,7 +37,7 @@
     },
     en: {
       dir: 'ltr',
-      version_sub: 'v2.0.0 · Auto & Dual Trading Terminal',
+      version_sub: 'v2.1.0 · Auto & Dual Trading Terminal',
       disconnected: 'Disconnected from Price Feed',
       nav_dashboard: 'Dashboard',
       nav_autobot: 'Auto-Bot',
@@ -60,7 +60,7 @@
     },
     fr: {
       dir: 'ltr',
-      version_sub: 'v2.0.0 · Trading Automatique & Double',
+      version_sub: 'v2.1.0 · Trading Automatique & Double',
       disconnected: 'Déconnecté du flux de prix',
       nav_dashboard: 'Tableau',
       nav_autobot: 'Bot Auto',
@@ -83,7 +83,7 @@
     },
     es: {
       dir: 'ltr',
-      version_sub: 'v2.0.0 · Trading Automático y Dual',
+      version_sub: 'v2.1.0 · Trading Automático y Dual',
       disconnected: 'Desconectado de precios',
       nav_dashboard: 'Panel',
       nav_autobot: 'Bot Auto',
@@ -129,14 +129,20 @@
   }
 
   var initialBackendUrl = stripTrailingSlashes(getSavedConfig('hoksha_backend_url', DEFAULT_BACKEND_URL));
-  var account = paperMod.createPaperAccount({ initialBalance: 10000, dailyLossLimitPercent: 3 });
-  var dataClient = providerMod.createClient({ backendBaseUrl: initialBackendUrl });
+  var initialAdminToken = getSavedConfig('hoksha_admin_token', '');
+
+  var account = paperMod ? paperMod.createPaperAccount({ initialBalance: 10000, dailyLossLimitPercent: 3 }) : null;
+  var dataClient = providerMod.createClient({
+    backendBaseUrl: initialBackendUrl,
+    adminToken: initialAdminToken
+  });
 
   var state = {
     backendUrl: initialBackendUrl,
+    adminToken: initialAdminToken,
     lang: getSavedConfig('hoksha_lang', 'ar'),
     refreshSec: Number(getSavedConfig('hoksha_refresh_sec', '15')) || 15,
-    selectedSymbol: markets.getDefaultSymbol(),
+    selectedSymbol: markets ? markets.getDefaultSymbol() : 'XAU/USD',
     dualModeActive: false,
     autoBotRunning: false,
     autoBotTimer: null,
@@ -147,16 +153,16 @@
     lastUpdateIso: null,
     priceSource: 'غير متصل',
     connectionError: 'جاري الاتصال بخادم البيانات...',
-    candlesByTf: { '5m': new Array(), '15m': new Array(), '1h': new Array(), '4h': new Array() },
+    candlesByTf: { '5m': [], '15m': [], '1h': [], '4h': [] },
     lastAnalysis: null,
-    newsItems: new Array(),
+    newsItems: [],
     newsStatus: 'بانتظار التحديث',
-    mt5Url: '',
-    mt5Token: '',
+    mt5Url: getSavedConfig('hoksha_mt5_url', ''),
+    mt5Token: getSavedConfig('hoksha_mt5_token', ''),
     mt5Connected: false,
     mt5StatusText: 'غير متصل',
     mt5AccountInfo: null,
-    auditLog: new Array()
+    auditLog: []
   };
 
   function el(id) { return document.getElementById(id); }
@@ -188,12 +194,24 @@
     return n.toFixed(decimals === undefined ? 2 : decimals);
   }
 
-  async function syncMarketData() {
-    if (!state.backendUrl) return;
-    var inst = markets.getInstrument(state.selectedSymbol);
-    if (!inst) return;
+  function getTwelveSymbol() {
+    if (markets && typeof markets.getInstrument === 'function') {
+      var inst = markets.getInstrument(state.selectedSymbol);
+      if (inst && inst.twelveDataSymbol) return inst.twelveDataSymbol;
+    }
+    return state.selectedSymbol || 'XAU/USD';
+  }
 
-    var priceRes = await dataClient.fetchPrice(inst.twelveDataSymbol);
+  async function syncMarketData() {
+    if (!state.backendUrl) {
+      state.connectionError = 'يرجى ضبط رابط الخادم الوسيط في الإعدادات.';
+      renderAll();
+      return;
+    }
+
+    var twelveSym = getTwelveSymbol();
+    var priceRes = await dataClient.fetchPrice(twelveSym);
+
     if (priceRes.ok) {
       state.dataAvailable = true;
       state.dataStale = false;
@@ -207,10 +225,16 @@
       state.connectionError = priceRes.messageAr || 'تعذر جلب السعر';
     }
 
-    var tsRes = await dataClient.fetchTimeSeries(inst.twelveDataSymbol, '15min', 60);
+    var tsRes = await dataClient.fetchTimeSeries(twelveSym, '15min', 120);
     if (tsRes.ok && Array.isArray(tsRes.candles)) {
       state.candlesByTf['15m'] = tsRes.candles;
-      state.lastAnalysis = analysis.analyzeMultiTimeframe(state.candlesByTf);
+      if (analysis && typeof analysis.analyzeMultiTimeframe === 'function') {
+        state.lastAnalysis = analysis.analyzeMultiTimeframe(state.candlesByTf);
+      }
+      if (chartMod && typeof chartMod.renderCandles === 'function') {
+        var canvas = el('priceChartCanvas') || el('mainChart');
+        if (canvas) chartMod.renderCandles(canvas, tsRes.candles);
+      }
     }
 
     renderAll();
@@ -224,40 +248,42 @@
 
   async function runAutoBotTick() {
     if (!state.backendUrl) return;
-    var cleanBase = stripTrailingSlashes(state.backendUrl);
-    try {
-      var resp = await fetch(cleanBase + '/api/auto-trade/tick', { method: 'POST' });
-      var data = await resp.json();
-      if (data && data.ok) {
-        if (data.state && Array.isArray(data.state.logs)) {
-          var logsBox = el('autoBotLogsBox');
-          if (logsBox) logsBox.textContent = data.state.logs.join('\n') || 'لا توجد سجلات بعد.';
-        }
-        if (data.signal === 'BUY' || data.signal === 'SELL') {
-          var targets = Array.isArray(data.executed_on) ? data.executed_on : new Array();
-          addAudit('AUTO_SIGNAL', 'إشارة آلية ' + data.signal + ' على ' + data.symbol + ' @ ' + data.price);
-          if (targets.indexOf('DEMO') !== -1 && state.dataAvailable) {
-            var inst = markets.getInstrument(state.selectedSymbol);
-            var slDist = data.price * 0.003;
-            var sl = data.signal === 'BUY' ? data.price - slDist : data.price + slDist;
-            var tp = data.signal === 'BUY' ? data.price + slDist * 2 : data.price - slDist * 2;
-            account.openPaperTrade({
-              dataAvailable: true,
-              dataStale: false,
-              symbol: state.selectedSymbol,
-              side: data.signal,
-              entryPrice: data.price,
-              lots: 0.01,
-              contractSize: inst ? inst.contractSize : 100,
-              stopLoss: sl,
-              takeProfit: tp
-            });
-          }
-        }
-        renderDashboard();
+    var res = await dataClient.request('/api/auto-trade/tick', { method: 'POST' });
+
+    if (!res.ok) {
+      addAudit('AUTO_ERR', res.messageAr || 'تعذر الاتصال بمحرك التداول الآلي على السيرفر.');
+      return;
+    }
+
+    var data = res.data;
+    if (data && data.ok) {
+      if (data.state && Array.isArray(data.state.logs)) {
+        var logsBox = el('autoBotLogsBox');
+        if (logsBox) logsBox.textContent = data.state.logs.join('\n') || 'لا توجد سجلات بعد.';
       }
-    } catch (_) {
-      addAudit('AUTO_ERR', 'تعذر الاتصال بمحرك التداول الآلي على السيرفر.');
+      if (data.signal === 'BUY' || data.signal === 'SELL') {
+        var targets = Array.isArray(data.executed_on) ? data.executed_on : [];
+        addAudit('AUTO_SIGNAL', 'إشارة آلية ' + data.signal + ' على ' + data.symbol + ' @ ' + data.price);
+
+        if (targets.indexOf('DEMO') !== -1 && state.dataAvailable && account) {
+          var inst = markets ? markets.getInstrument(state.selectedSymbol) : null;
+          var slDist = data.price * 0.003;
+          var sl = data.signal === 'BUY' ? data.price - slDist : data.price + slDist;
+          var tp = data.signal === 'BUY' ? data.price + slDist * 2 : data.price - slDist * 2;
+          account.openPaperTrade({
+            dataAvailable: true,
+            dataStale: false,
+            symbol: state.selectedSymbol,
+            side: data.signal,
+            entryPrice: data.price,
+            lots: 0.01,
+            contractSize: inst ? inst.contractSize : 100,
+            stopLoss: sl,
+            takeProfit: tp
+          });
+        }
+      }
+      renderDashboard();
     }
   }
 
@@ -265,20 +291,3 @@
     var startBtn = el('startAutoBotBtn');
     var stopBtn = el('stopAutoBotBtn');
     var tickBtn = el('tickNowBtn');
-    var statusBox = el('autoBotStatusBox');
-
-    if (startBtn) {
-      startBtn.addEventListener('click', async function () {
-        if (!state.backendUrl) {
-          statusBox.innerHTML = '<div class="alert-banner danger">يرجى ضبط رابط الخادم الوسيط في الإعدادات أولاً.</div>';
-          return;
-        }
-        var mode = el('autoBotModeSelect').value;
-        if ((mode === 'LIVE_ONLY' || mode === 'DUAL') && !account.isLiveTradingAllowed()) {
-          statusBox.innerHTML = '<div class="alert-banner danger">لتشغيل الوضع الحقيقي أو المتوازي، يجب تفعيل زر LIVE من الشريط العلوي وإتمام تأكيد الأمان أولاً.</div>';
-          return;
-        }
-
-        var inst = markets.getInstrument(state.selectedSymbol);
-        var payload = {
-          enabled: true,
